@@ -608,6 +608,11 @@ cmd_validate() {
         clean_tool_work "$tool"
     fi
 
+    case "$test_type" in
+        build|integration|performance) gpu_lock_acquire ;;
+        *) ;;
+    esac
+
     export HARNESS_VERBOSE
     hf_init_env
     if [ "$system_bin" = 1 ]; then

@@ -17,8 +17,48 @@ _cleanup_tmp() {
         rm -f "${_TMPFILES[@]}" 2>/dev/null || true
     fi
 }
-trap _cleanup_tmp EXIT
+_on_exit() {
+    _cleanup_tmp
+    gpu_lock_release
+}
+trap _on_exit EXIT
 _mktmp() { local f; f=$(mktemp); _TMPFILES+=("$f"); printf '%s' "$f"; }
+
+# --- GPU lock ---
+# One GPU workload at a time: a mkdir lock whose pid file names the holder. The
+# holder exports DIST_GPU_LOCK_HELD=1 so child processes skip acquiring, and
+# _on_exit releases it. shortcut: a holder that dies between mkdir and writing
+# its pid file leaves a lock that must be removed by hand.
+GPU_LOCK_DIR=${GPU_LOCK_DIR:-$DIST_ROOT/.gpu.lock}
+_GPU_LOCK_OWNED=0
+
+gpu_lock_acquire() {
+    local pid waited=0
+    [ "${DIST_GPU_LOCK_HELD:-0}" = 1 ] && return 0
+    until mkdir "$GPU_LOCK_DIR" 2> /dev/null; do
+        pid=$(cat "$GPU_LOCK_DIR/pid" 2> /dev/null || true)
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2> /dev/null; then
+            log "gpu lock | stale lock from pid ${pid}, taking over"
+            rm -rf "$GPU_LOCK_DIR"
+            continue
+        fi
+        if [ $((waited % 30)) -eq 0 ]; then
+            log "gpu lock | waiting for pid ${pid:-unknown} (${waited}s)"
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    printf '%s\n' "$$" > "$GPU_LOCK_DIR/pid"
+    _GPU_LOCK_OWNED=1
+    export DIST_GPU_LOCK_HELD=1
+}
+
+gpu_lock_release() {
+    [ "$_GPU_LOCK_OWNED" = 1 ] || return 0
+    rm -rf "$GPU_LOCK_DIR"
+    _GPU_LOCK_OWNED=0
+    unset DIST_GPU_LOCK_HELD
+}
 
 # --- harness presentation (stderr only) ---
 # Colors and emojis when stderr is a TTY. Disable with NO_COLOR or NO_EMOJI.
@@ -336,6 +376,71 @@ bench_row() {
 
 bench_warn() {
     printf 'WARN: %s\n' "$*" >&2
+}
+
+# Parse native perf lines from test-backend-ops perf output in RUN_OUTPUT:
+#   "  MUL_MAT(PARAMS):  8 runs -  123.45 us/run - 2.10 MFLOP/run -  17.02 GFLOPS"
+# Emits "LABEL<TAB>US[<TAB>GFLOPS]" per line (label keeps the op name and
+# params; GFLOPS is normalized and omitted for bandwidth-only ops) to stdout.
+parse_ggml_perf() {
+    printf '%s\n' "$RUN_OUTPUT" | awk '
+        BEGIN { scale["k"] = 1e-6; scale["M"] = 1e-3; scale["G"] = 1; scale["T"] = 1e3 }
+        /us\/run/ {
+            line = $0
+            gsub(/\033\[[0-9;]*m/, "", line)
+            sub(/^[[:space:]]*/, "", line)
+            label = substr(line, 1, index(line, "):") + 1)
+            n = split(line, f, /[[:space:]]+/)
+            us = ""
+            gf = ""
+            for (i = 2; i <= n; i++) {
+                if (f[i] == "us/run" && f[i - 1] ~ /^[0-9]+(\.[0-9]+)?$/) us = f[i - 1]
+                if (f[i] ~ /^[kMGT]FLOPS$/ && f[i - 1] ~ /^[0-9]+(\.[0-9]+)?$/) {
+                    gf = f[i - 1] * scale[substr(f[i], 1, 1)]
+                }
+            }
+            if (us != "") print label "\t" us (gf != "" ? "\t" gf : "")
+        }
+    '
+}
+
+# Extract per-repetition t/s samples from llama-bench -o json output in
+# RUN_OUTPUT; emits "<metric>\t<value>" lines on stdout and exits 1 when no JSON
+# array parses.
+parse_llama_bench_json() {
+    local json_file
+    json_file=$(_mktmp)
+    printf '%s' "$RUN_OUTPUT" > "$json_file"
+    python3 - "$json_file" << 'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    out = f.read()
+start = -1
+while True:
+    start = out.find("[", start + 1)
+    if start < 0:
+        raise SystemExit(1)
+    end = out.rfind("]")
+    if end < start:
+        continue
+    try:
+        tests = json.loads(out[start : end + 1])
+    except json.JSONDecodeError:
+        continue
+    if isinstance(tests, list):
+        break
+for t in tests:
+    if t.get("n_prompt") == 512 and t.get("n_gen") == 0:
+        metric = "pp512 t/s"
+    elif t.get("n_prompt") == 0 and t.get("n_gen") == 128:
+        metric = "tg128 t/s"
+    else:
+        continue
+    for value in t.get("samples_ts", []):
+        print(f"{metric}\t{value}")
+PY
 }
 
 # Monotonic seconds from the shared benchmark core (stdlib-only timing helper).

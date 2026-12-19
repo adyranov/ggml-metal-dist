@@ -76,6 +76,8 @@ VERSION=v26.6.0
 
 See `./scripts/dist.sh` (no args) for all subcommands: `plan-ci`, `plan-release`, `reconcile-ggml`, `prefetch`, `validate`, `build`, `publish-release`.
 
+Working on a local ggml fork checkout? `./scripts/fork.sh smoke|full` build-validates every tool against it, and `./scripts/fork.sh ab A B` benchmarks two fork variants side by side. See [`docs/benchmarking.md`](docs/benchmarking.md).
+
 ## 🏷️ Versioning
 
 Releases use CalVer: **`vYY.M.BUILD`** (e.g. `v26.6.0`). Version numbers come from git tags only — they are not stored in `manifest.json`. Release CI is triggered manually via `workflow_dispatch`.

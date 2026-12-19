@@ -10,6 +10,7 @@ CLI:
     benchmark.py now                     # monotonic seconds (timing start/stop)
     benchmark.py stats [VALUE ...]       # strict validation + JSON summary
     benchmark.py aggregate [--meta JSON] # TSV samples on stdin -> JSON artifact
+    benchmark.py ab RESULTS.jsonl        # A/B verdict table + ab.json beside the input
 
 TSV sample rows for ``aggregate`` carry five tab-separated fields:
     mode<TAB>model<TAB>metric<TAB>unit<TAB>value
@@ -23,6 +24,7 @@ import sys
 import time
 from collections.abc import Iterable, Sequence
 from datetime import date
+from pathlib import Path
 from typing import Any, Callable, TextIO
 
 SCHEMA = "ggml-metal-dist/benchmark/v2"
@@ -32,11 +34,12 @@ DIRECTIONS = ("higher", "lower")
 
 def metric_direction(metric: str, unit: str) -> str:
     """Improvement direction for a series: ``higher`` for throughput and
-    realtime metrics, ``lower`` for latencies. Unit ``t/s`` (tokens per
-    second) and metric ``realtime`` are higher-better; everything else is
-    lower-better. Recorded on every series so consumers never re-derive it.
+    realtime metrics, ``lower`` for latencies. Units ``t/s`` (tokens per
+    second), ``GFLOPS`` and ``GB/s`` and metric ``realtime`` are
+    higher-better; everything else is lower-better. Recorded on every series
+    so consumers never re-derive it.
     """
-    if unit == "t/s" or metric == "realtime":
+    if unit in ("t/s", "GFLOPS", "GB/s") or metric == "realtime":
         return "higher"
     return "lower"
 
@@ -289,6 +292,135 @@ def serialize_result(
     }
 
 
+# --- A/B comparison ---
+
+AB_FLOOR_PCT = 1.0
+AB_SPREAD_FACTOR = 2.0
+
+
+def _spread(values: Sequence[float], median: float) -> float:
+    """Robust relative spread: MAD / |median| (0 when the median is 0)."""
+    mad = summarize([abs(v - median) for v in values])["median"]
+    return mad / abs(median) if median else 0.0
+
+
+def ab_load(stream: TextIO) -> list[dict[str, Any]]:
+    """Parse results.jsonl rows (side A|B, key, metric, unit, value); raise SampleError."""
+    samples: list[dict[str, Any]] = []
+    for number, line in enumerate(stream, 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise SampleError(f"line {number}: invalid JSON: {exc}") from None
+        if not isinstance(row, dict):
+            raise SampleError(f"line {number}: expected a JSON object")
+        for field in ("side", "key", "metric", "unit", "value"):
+            if field not in row:
+                raise SampleError(f"line {number}: missing field {field!r}")
+        if row["side"] not in ("A", "B"):
+            raise SampleError(f"line {number}: side must be A or B, got {row['side']!r}")
+        row["value"] = validate_samples([row["value"]])[0]
+        samples.append(row)
+    if not samples:
+        raise SampleError("no samples")
+    return samples
+
+
+def ab_compare(samples: Iterable[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Per (key, metric, unit) B-vs-A rows sorted by |delta|, plus the number of
+    groups skipped because one side has no samples.
+
+    ``delta_pct`` is the raw change of B's median against A's. The verdict is
+    direction-aware (``metric_direction``): ``noise`` when |delta| is below
+    max(1%, 2x the larger MAD/median spread), else ``better`` or ``worse``.
+    """
+    groups: dict[tuple[str, str, str], dict[str, list[float]]] = {}
+    for s in samples:
+        sides = groups.setdefault((s["key"], s["metric"], s["unit"]), {"A": [], "B": []})
+        sides[s["side"]].append(s["value"])
+    rows: list[dict[str, Any]] = []
+    skipped = 0
+    for (key, metric, unit), sides in groups.items():
+        if not sides["A"] or not sides["B"]:
+            skipped += 1
+            continue
+        med_a = summarize(sides["A"])["median"]
+        med_b = summarize(sides["B"])["median"]
+        spread_a = _spread(sides["A"], med_a)
+        spread_b = _spread(sides["B"], med_b)
+        direction = metric_direction(metric, unit)
+        threshold = max(AB_FLOOR_PCT, AB_SPREAD_FACTOR * max(spread_a, spread_b) * 100.0)
+        delta = (med_b - med_a) / abs(med_a) * 100.0 if med_a else None
+        if delta is None or abs(delta) < threshold:
+            verdict = "noise"
+        else:
+            verdict = "better" if (delta > 0) == (direction == "higher") else "worse"
+        rows.append(
+            {
+                "key": key,
+                "metric": metric,
+                "unit": unit,
+                "direction": direction,
+                "a_median": med_a,
+                "b_median": med_b,
+                "a_n": len(sides["A"]),
+                "b_n": len(sides["B"]),
+                "a_spread": spread_a,
+                "b_spread": spread_b,
+                "delta_pct": delta,
+                "threshold_pct": threshold,
+                "verdict": verdict,
+            }
+        )
+    rows.sort(key=lambda r: -abs(r["delta_pct"]) if r["delta_pct"] is not None else 0.0)
+    return rows, skipped
+
+
+def ab_table(rows: Sequence[dict[str, Any]]) -> str:
+    """Aligned text table, one line per row (input order)."""
+    header = ["key", "metric", "A", "B", "delta%", "spread A/B %", "n A/B", "verdict"]
+    body = [
+        [
+            r["key"],
+            r["metric"],
+            format(r["a_median"], ".4g"),
+            format(r["b_median"], ".4g"),
+            "n/a" if r["delta_pct"] is None else format(r["delta_pct"], "+.2f"),
+            f"{r['a_spread'] * 100:.1f}/{r['b_spread'] * 100:.1f}",
+            f"{r['a_n']}/{r['b_n']}",
+            r["verdict"],
+        ]
+        for r in rows
+    ]
+    table = [header, *body]
+    widths = [max(len(row[i]) for row in table) for i in range(len(header))]
+    lines = (" ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)) for row in table)
+    return "\n".join(line.rstrip() for line in lines)
+
+
+def _cmd_ab(path: str) -> None:
+    try:
+        with open(path, encoding="utf-8") as f:
+            samples = ab_load(f)
+    except (OSError, SampleError) as exc:
+        print(f"invalid input: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+    rows, skipped = ab_compare(samples)
+    counts = {v: sum(1 for r in rows if r["verdict"] == v) for v in ("better", "worse", "noise")}
+    counts["skipped"] = skipped
+    out = Path(path).with_name("ab.json")
+    artifact = {"schema": SCHEMA, "counts": counts, "rows": rows}
+    out.write_text(to_json(artifact) + "\n", encoding="utf-8")
+    print(ab_table(rows))
+    print(
+        "\nB vs A: "
+        + "  ".join(f"{name} {n}" for name, n in counts.items())
+        + f"  (noise: |delta| < max({AB_FLOOR_PCT:g}%, {AB_SPREAD_FACTOR:g}x spread))"
+    )
+
+
 # --- CLI ---
 
 
@@ -329,7 +461,7 @@ def _read_observations(stream: TextIO, meta: dict[str, Any]) -> list[dict[str, A
 def _usage_error(message: str) -> None:
     print(f"benchmark.py: {message}", file=sys.stderr)
     print(
-        "usage: benchmark.py now | stats [VALUE ...] | aggregate [--meta JSON]",
+        "usage: benchmark.py now | stats [VALUE ...] | aggregate [--meta JSON] | ab RESULTS.jsonl",
         file=sys.stderr,
     )
     raise SystemExit(2)
@@ -375,6 +507,11 @@ def main(argv: list[str] | None = None, stdin: TextIO | None = None) -> None:
         if not artifact["valid"]:
             print("no valid sample series", file=sys.stderr)
             raise SystemExit(1)
+        return
+    if cmd == "ab":
+        if len(rest) != 1:
+            _usage_error("ab takes exactly one RESULTS.jsonl path")
+        _cmd_ab(rest[0])
         return
     _usage_error(f"unknown command: {cmd}")
 

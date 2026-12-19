@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import math
+import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
@@ -297,6 +298,11 @@ class DirectionTests(unittest.TestCase):
         self.assertEqual(benchmark.metric_direction("pp512 t/s", "t/s"), "higher")
         self.assertEqual(benchmark.metric_direction("tg128 t/s", "t/s"), "higher")
 
+    def test_flops_and_bandwidth_higher(self) -> None:
+        self.assertEqual(benchmark.metric_direction("GFLOPS", "GFLOPS"), "higher")
+        self.assertEqual(benchmark.metric_direction("GB/s", "GB/s"), "higher")
+        self.assertEqual(benchmark.metric_direction("us/run", "us"), "lower")
+
     def test_realtime_higher(self) -> None:
         self.assertEqual(benchmark.metric_direction("realtime", "x"), "higher")
 
@@ -394,6 +400,150 @@ class CliTests(unittest.TestCase):
     def test_unknown_command_exits_two(self) -> None:
         _, code = self._run(["frobnicate"])
         self.assertEqual(code, 2)
+
+
+def _ab_rows(key: str, metric: str, unit: str, a: list[float], b: list[float]) -> list[dict]:
+    rows = []
+    for side, values in (("A", a), ("B", b)):
+        for value in values:
+            rows.append({"side": side, "key": key, "metric": metric, "unit": unit, "value": value})
+    return rows
+
+
+class AbCompareTests(unittest.TestCase):
+    def _verdict(self, metric: str, unit: str, a: list[float], b: list[float]) -> dict:
+        rows, skipped = benchmark.ab_compare(_ab_rows("k", metric, unit, a, b))
+        self.assertEqual(skipped, 0)
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+
+    def test_higher_is_better_improvement(self) -> None:
+        row = self._verdict("pp512 t/s", "t/s", [100.0] * 3, [110.0] * 3)
+        self.assertEqual(row["verdict"], "better")
+        self.assertAlmostEqual(row["delta_pct"], 10.0)
+
+    def test_higher_is_better_regression(self) -> None:
+        row = self._verdict("pp512 t/s", "t/s", [100.0] * 3, [90.0] * 3)
+        self.assertEqual(row["verdict"], "worse")
+        self.assertAlmostEqual(row["delta_pct"], -10.0)
+
+    def test_lower_is_better_drop_is_better(self) -> None:
+        row = self._verdict("us/run", "us", [100.0] * 3, [80.0] * 3)
+        self.assertEqual(row["verdict"], "better")
+        self.assertAlmostEqual(row["delta_pct"], -20.0)
+
+    def test_lower_is_better_rise_is_worse(self) -> None:
+        row = self._verdict("us/run", "us", [100.0] * 3, [125.0] * 3)
+        self.assertEqual(row["verdict"], "worse")
+
+    def test_gflops_is_higher_better(self) -> None:
+        row = self._verdict("GFLOPS", "GFLOPS", [200.0] * 2, [220.0] * 2)
+        self.assertEqual(row["verdict"], "better")
+
+    def test_small_delta_is_noise(self) -> None:
+        row = self._verdict("us/run", "us", [100.0] * 3, [100.5] * 3)
+        self.assertEqual(row["verdict"], "noise")
+
+    def test_delta_inside_twice_spread_is_noise(self) -> None:
+        # A median 100, deviations [20, 10, 0, 10, 20] -> MAD 10 -> spread 10% -> threshold 20%.
+        a = [80.0, 90.0, 100.0, 110.0, 120.0]
+        self.assertEqual(self._verdict("us/run", "us", a, [115.0] * 5)["verdict"], "noise")
+        self.assertEqual(self._verdict("us/run", "us", a, [130.0] * 5)["verdict"], "worse")
+
+    def test_spread_is_reported_as_mad_over_median(self) -> None:
+        row = self._verdict("us/run", "us", [80.0, 90.0, 100.0, 110.0, 120.0], [100.0] * 5)
+        self.assertAlmostEqual(row["a_spread"], 0.10)
+        self.assertEqual(row["b_spread"], 0.0)
+
+    def test_rows_sorted_by_absolute_delta(self) -> None:
+        samples = (
+            _ab_rows("small", "us/run", "us", [100.0], [101.5])
+            + _ab_rows("big", "us/run", "us", [100.0], [150.0])
+            + _ab_rows("mid", "us/run", "us", [100.0], [90.0])
+        )
+        rows, _ = benchmark.ab_compare(samples)
+        self.assertEqual([r["key"] for r in rows], ["big", "mid", "small"])
+
+    def test_one_sided_group_is_skipped(self) -> None:
+        samples = _ab_rows("both", "us/run", "us", [1.0], [1.0])
+        samples += _ab_rows("only-a", "us/run", "us", [1.0], [])
+        rows, skipped = benchmark.ab_compare(samples)
+        self.assertEqual([r["key"] for r in rows], ["both"])
+        self.assertEqual(skipped, 1)
+
+    def test_zero_baseline_has_no_delta(self) -> None:
+        row = self._verdict("us/run", "us", [0.0], [5.0])
+        self.assertIsNone(row["delta_pct"])
+        self.assertEqual(row["verdict"], "noise")
+
+
+class AbCliTests(unittest.TestCase):
+    def _ab(self, text: str | None) -> tuple[str, int, Path]:
+        tmp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp_dir.cleanup)
+        tmp = Path(tmp_dir.name)
+        path = tmp / "results.jsonl"
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        out = io.StringIO()
+        err = io.StringIO()
+        code = 0
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                benchmark.main(["ab", str(path)])
+            except SystemExit as exc:
+                code = 0 if exc.code is None else int(exc.code)
+        return out.getvalue(), code, tmp
+
+    def _jsonl(self, rows: list[dict]) -> str:
+        return "".join(json.dumps(r) + "\n" for r in rows)
+
+    def test_prints_table_and_writes_ab_json(self) -> None:
+        rows = _ab_rows("MUL_MAT(case)", "us/run", "us", [100.0] * 2, [80.0] * 2)
+        out, code, tmp = self._ab(self._jsonl(rows))
+        self.assertEqual(code, 0)
+        self.assertIn("MUL_MAT(case)", out)
+        self.assertIn("better", out)
+        artifact = json.loads((tmp / "ab.json").read_text(encoding="utf-8"))
+        self.assertEqual(artifact["counts"], {"better": 1, "worse": 0, "noise": 0, "skipped": 0})
+        self.assertEqual(artifact["rows"][0]["verdict"], "better")
+
+    def test_worse_still_exits_zero(self) -> None:
+        rows = _ab_rows("k", "us/run", "us", [100.0], [200.0])
+        _, code, _ = self._ab(self._jsonl(rows))
+        self.assertEqual(code, 0)
+
+    def test_empty_file_is_invalid(self) -> None:
+        _, code, _ = self._ab("")
+        self.assertEqual(code, 1)
+
+    def test_missing_file_is_invalid(self) -> None:
+        _, code, _ = self._ab(None)
+        self.assertEqual(code, 1)
+
+    def test_bad_json_line_is_invalid(self) -> None:
+        _, code, _ = self._ab("{not json\n")
+        self.assertEqual(code, 1)
+
+    def test_missing_field_is_invalid(self) -> None:
+        _, code, _ = self._ab('{"side": "A", "key": "k", "metric": "m", "value": 1}\n')
+        self.assertEqual(code, 1)
+
+    def test_unknown_side_is_invalid(self) -> None:
+        rows = [{"side": "C", "key": "k", "metric": "m", "unit": "us", "value": 1.0}]
+        _, code, _ = self._ab(self._jsonl(rows))
+        self.assertEqual(code, 1)
+
+    def test_non_numeric_value_is_invalid(self) -> None:
+        rows = [{"side": "A", "key": "k", "metric": "m", "unit": "us", "value": "fast"}]
+        _, code, _ = self._ab(self._jsonl(rows))
+        self.assertEqual(code, 1)
+
+    def test_missing_path_argument_is_usage_error(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            benchmark.main(["ab"])
+        self.assertEqual(ctx.exception.code, 2)
 
 
 if __name__ == "__main__":

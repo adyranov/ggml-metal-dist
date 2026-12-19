@@ -130,44 +130,6 @@ parse_llama_bench_md() {
     bench_row "$label" "tg128 t/s" "${tg128:-n/a}" "t/s" "$mode"
 }
 
-# Extract per-repetition t/s samples from llama-bench -o json output; emits
-# "<metric>\t<value>" lines on stdout and exits 1 when no JSON array parses.
-parse_llama_bench_json() {
-    local json_file
-    json_file=$(_mktmp)
-    printf '%s' "$RUN_OUTPUT" >"$json_file"
-    python3 - "$json_file" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as f:
-    out = f.read()
-start = -1
-while True:
-    start = out.find("[", start + 1)
-    if start < 0:
-        raise SystemExit(1)
-    end = out.rfind("]")
-    if end < start:
-        continue
-    try:
-        tests = json.loads(out[start : end + 1])
-    except json.JSONDecodeError:
-        continue
-    if isinstance(tests, list):
-        break
-for t in tests:
-    if t.get("n_prompt") == 512 and t.get("n_gen") == 0:
-        metric = "pp512 t/s"
-    elif t.get("n_prompt") == 0 and t.get("n_gen") == 128:
-        metric = "tg128 t/s"
-    else:
-        continue
-    for value in t.get("samples_ts", []):
-        print(f"{metric}\t{value}")
-PY
-}
-
 # Cold: each sample is a fresh llama-bench process (single rep, warmup disabled).
 bench_llama_cold() {
     local label=$1 gguf=$2 runs=$3

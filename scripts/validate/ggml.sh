@@ -38,25 +38,6 @@ run_ggml() {
     harness_summary
 }
 
-# Parse native perf lines from test-backend-ops perf output:
-#   "  MUL_MAT(PARAMS):  8 runs -  123.45 us/run - ..."
-# Emits "LABEL<TAB>US" per line (label keeps the op name and params) to stdout.
-parse_ggml_perf() {
-    printf '%s\n' "$RUN_OUTPUT" | awk '
-        /us\/run/ {
-            line = $0
-            sub(/^[[:space:]]*/, "", line)
-            label = substr(line, 1, index(line, "):") + 1)
-            for (i = 2; i <= NF; i++) {
-                if ($i == "us/run" && $(i - 1) ~ /^[0-9]+(\.[0-9]+)?$/) {
-                    print label "\t" $(i - 1)
-                    break
-                }
-            }
-        }
-    '
-}
-
 # Benchmark the representative Metal backend operations used by correctness
 # (MUL_MAT + FLASH_ATTN_EXT for smoke, the full perf suite for full). Warm mode
 # parses test-backend-ops' native steady-state us/run; cold mode times each op
@@ -96,7 +77,7 @@ bench_ggml() {
                     continue
                 fi
                 n_rows=0
-                while IFS=$'\t' read -r label us; do
+                while IFS=$'\t' read -r label us _; do
                     [ -n "$label" ] || continue
                     bench_row "$label" "us/run" "$us" us warm
                     n_rows=$((n_rows + 1))
