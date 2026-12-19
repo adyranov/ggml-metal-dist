@@ -253,6 +253,7 @@
         "-DSD_BUILD_SHARED_LIBS=OFF",
         "-DSD_BUILD_SHARED_GGML_LIB=OFF",
         "-DSD_BUILD_SERVER=OFF",
+        "-DSD_OPENSSL=OFF",
         "-DSD_USE_SYSTEM_GGML=OFF"
       ],
       "install_targets": [
