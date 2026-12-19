@@ -18,6 +18,7 @@ permissions:
   contents: read
 jobs:
   prefetch:
+    name: prefetch (${{ matrix.tool }})
     timeout-minutes: 60
     strategy:
       fail-fast: false

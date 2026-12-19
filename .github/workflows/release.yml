@@ -77,6 +77,7 @@ jobs:
           [ -z "$BASE_REF" ] || args+=(--base-ref "$BASE_REF")
           ./scripts/dist.sh "${args[@]}"
   build-release:
+    name: build-release (${{ matrix.tool }}, ${{ matrix.arch }})
     needs: [plan, ggml_head, prefetch]
     if: |
       !failure() && !cancelled() &&

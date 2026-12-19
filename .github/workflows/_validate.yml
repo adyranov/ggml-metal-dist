@@ -23,6 +23,7 @@ permissions:
   contents: read
 jobs:
   validate:
+    name: validate (${{ matrix.tool }}, ${{ matrix.arch }}, ${{ matrix.type }})
     timeout-minutes: ${{ matrix.type == 'performance' && 90 || 60 }}
     strategy:
       fail-fast: false
