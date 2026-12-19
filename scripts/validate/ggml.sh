@@ -2,7 +2,7 @@
 # ggml op-level validation and Metal backend benchmarking.
 set -euo pipefail
 
-TEST_TYPE=unit
+TEST_TYPE=compile
 MODEL_TIER=smoke
 TARGET_MODEL=
 REF=
@@ -15,7 +15,7 @@ parse_validate_cli "$@"
 TOOL=$(basename "$0" .sh)
 TEST_OPS=$BIN_DIR/test-backend-ops
 
-# Correctness (test mode) is the same op-level check as unit smoke for ggml.
+# Correctness (test mode) is the op-level check that the compile and run types share.
 # Performance (perf mode) benchmarks the same representative Metal ops on MTL0.
 
 # CI VMs expose a paravirtualized GPU outside the fork's verified configs, so ops
@@ -123,14 +123,14 @@ bench_ggml() {
 }
 
 case "$TEST_TYPE" in
-    unit|build)
+    compile|run)
         run_ggml "$@"
         ;;
     performance)
         bench_ggml "$@"
         ;;
     *)
-        detail "${TEST_TYPE} | skipped for ${TOOL} (unit/build/performance only)"
+        detail "${TEST_TYPE} | skipped for ${TOOL} (compile/run/performance only)"
         exit 0
         ;;
 esac

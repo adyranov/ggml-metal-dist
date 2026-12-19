@@ -3,6 +3,8 @@
 
 Usage:
     manifest_cli.py matrix <pipeline> [--affected --base-ref REF]  # JSON matrix
+                    [--tools A,B]       # keep only these tools
+                    [--compile-arch ARCH]  # compile-only rows for ARCH
     manifest_cli.py repos                   # newline-separated repo keys
     manifest_cli.py tools                   # newline-separated tool keys
     manifest_cli.py brew-deps <pipeline>    # brew packages for a pipeline
@@ -21,6 +23,7 @@ rather than re-parsing manifest.json with inline Python.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -50,7 +53,7 @@ _REQUIRED_APP_REPO_KEYS = ("upstream_url", "upstream_ref")
 _REQUIRED_TOOL_KEYS = ("repo", "pipelines")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _DIGEST_REQUIRED_TOOLS = {"transcribe-cpp"}
-KNOWN_PIPELINES = ("unit", "prefetch", "build", "integration", "performance", "release")
+KNOWN_PIPELINES = ("compile", "prefetch", "run", "integration", "performance", "release")
 
 
 def _validate_manifest(
@@ -98,6 +101,9 @@ def _validate_manifest(
         for pipeline in pipelines:
             if pipeline not in KNOWN_PIPELINES:
                 sys.exit(f"tool '{name}' declares unknown pipeline: {pipeline}")
+    for name in data["ci"].get("canary_tools", []):
+        if name not in data["tools"]:
+            sys.exit(f"ci.canary_tools names unknown tool: {name}")
     if require_adapters:
         _validate_model_adapters(data)
 
@@ -185,18 +191,30 @@ def _validate_model_adapters(data: dict) -> None:
                 )
 
 
+def models_hash(data: dict, tool_name: str) -> str:
+    """Digest of a tool's model entries.
+
+    It keys the tool's Hugging Face cache, so manifest edits elsewhere reuse that cache.
+    """
+    models = data["tools"].get(tool_name, {}).get("models", {})
+    return hashlib.sha256(json.dumps(models, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def _arch_tool_include(data: dict, tools: list[str], respect_exclusions: bool = True) -> list[dict]:
-    """Build [{tool, arch, runs-on, type}, ...] for the given tool list."""
+    """Build [{tool, arch, runs-on, type, models_hash}, ...] for the given tool list."""
     include = []
     for t in tools:
         exclude_test = set(data.get("tools", {}).get(t, {}).get("exclude_test_archs", []))
         for a in data["ci"]["architectures"]:
             arch = a["arch"]
-            runs_on = a["runs_on"]
-            if respect_exclusions and arch in exclude_test:
-                include.append({"tool": t, "arch": arch, "runs-on": runs_on, "type": "unit"})
-            else:
-                include.append({"tool": t, "arch": arch, "runs-on": runs_on, "type": "build"})
+            row = {
+                "tool": t,
+                "arch": arch,
+                "runs-on": a["runs_on"],
+                "models_hash": models_hash(data, t),
+            }
+            row["type"] = "compile" if respect_exclusions and arch in exclude_test else "run"
+            include.append(row)
     return include
 
 
@@ -224,13 +242,13 @@ def matrix_release_for_tools(data: dict, tools: list[str]) -> dict:
 def matrix_prefetch(data: dict, pipeline: str) -> dict:
     """Arch-independent tool list for HF cache pre-population."""
     tools = [t for t in tools_for_pipeline(data, pipeline) if _tool_has_models(data, t)]
-    return {"include": [{"tool": t} for t in tools]}
+    return {"include": [{"tool": t, "models_hash": models_hash(data, t)} for t in tools]}
 
 
 def matrix_prefetch_for_tools(data: dict, tools: list[str], pipeline: str) -> dict:
     pipeline_tools = set(tools_for_pipeline(data, pipeline))
     selected = [tool for tool in tools if tool in pipeline_tools and _tool_has_models(data, tool)]
-    return {"include": [{"tool": t} for t in selected]}
+    return {"include": [{"tool": t, "models_hash": models_hash(data, t)} for t in selected]}
 
 
 def brew_deps(data: dict, pipeline: str) -> list[str]:
@@ -478,6 +496,15 @@ def emit_model_encoders(data: dict, tool: str, tier: str, model_name: str) -> No
         print(f"{flag}\t{repo}\t{enc_file}")
 
 
+def _flag_value(argv: list[str], flag: str) -> str | None:
+    if flag not in argv[2:]:
+        return None
+    idx = argv.index(flag)
+    if idx + 1 >= len(argv):
+        sys.exit(f"{flag} requires a value")
+    return argv[idx + 1]
+
+
 def main() -> None:
     data = load()
     argv = sys.argv[1:]
@@ -490,16 +517,14 @@ def main() -> None:
         if len(argv) < 2:
             sys.exit(
                 "usage: manifest_cli.py matrix "
-                "<unit|build|integration|performance|release|prefetch> [--affected --base-ref REF]"
+                "<compile|run|integration|performance|release|prefetch> "
+                "[--affected --base-ref REF] [--tools A,B] [--compile-arch ARCH]"
             )
         pipeline = argv[1]
         affected = "--affected" in argv[2:]
-        base_ref = None
-        if "--base-ref" in argv[2:]:
-            idx = argv.index("--base-ref")
-            if idx + 1 >= len(argv):
-                sys.exit("--base-ref requires a value")
-            base_ref = argv[idx + 1]
+        base_ref = _flag_value(argv, "--base-ref")
+        only_tools = _flag_value(argv, "--tools")
+        compile_arch = _flag_value(argv, "--compile-arch")
         if affected:
             if not base_ref:
                 sys.exit("--affected requires --base-ref REF")
@@ -507,16 +532,23 @@ def main() -> None:
             if pipeline == "release":
                 obj = matrix_release_for_tools(data, tools)
             elif pipeline == "prefetch":
-                obj = matrix_prefetch_for_tools(data, tools, "build")
+                obj = matrix_prefetch_for_tools(data, tools, "run")
             else:
                 obj = matrix_arch_tool_for_tools(data, tools, pipeline)
         else:
             if pipeline == "release":
                 obj = matrix_release(data)
             elif pipeline == "prefetch":
-                obj = matrix_prefetch(data, "build")
+                obj = matrix_prefetch(data, "run")
             else:
                 obj = matrix_arch_tool(data, pipeline)
+        if only_tools:
+            keep = set(only_tools.split(","))
+            obj["include"] = [row for row in obj["include"] if row["tool"] in keep]
+        if compile_arch:
+            for row in obj["include"]:
+                if row.get("arch") == compile_arch:
+                    row["type"] = "compile"
         print(json.dumps(obj, separators=(",", ":")))
 
     elif cmd == "repos":

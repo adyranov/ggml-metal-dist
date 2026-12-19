@@ -2,7 +2,7 @@
 # omnivoice.cpp runtime validation and benchmarking: synthesize speech and check the WAV output.
 set -euo pipefail
 
-TEST_TYPE=build
+TEST_TYPE=run
 MODEL_TIER=smoke
 TARGET_MODEL=
 REF=
@@ -365,11 +365,11 @@ if [ "$TEST_TYPE" = performance ]; then
     bench_omnivoice "$@"
 elif [ "$TEST_TYPE" = integration ]; then
     run_omnivoice "$@"
-elif [ "$TEST_TYPE" = build ]; then
+elif [ "$TEST_TYPE" = run ]; then
     run_omnivoice "$@"
-elif [ "$TEST_TYPE" = unit ]; then
+elif [ "$TEST_TYPE" = compile ]; then
     harness_preamble "$TOOL" "$MODEL_TIER" "$RUN_BUILD"
-    detail "unit | ${TOOL} compiled successfully (no unit tests configured)"
+    detail "compile | ${TOOL} compiled successfully"
 else
     detail "${TEST_TYPE} | skipped for ${TOOL}"
 fi

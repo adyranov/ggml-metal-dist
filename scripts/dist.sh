@@ -247,28 +247,34 @@ cmd_plan_ci() {
         shift
     done
 
-    local matrix_mode=all affected_base_ref="" changed non_manifest matrix brew_deps has_work
+    local matrix_mode=all affected_base_ref="" changed non_manifest non_ci_config matrix brew_deps has_work
+    local -a scope_args=() build_args=()
     if [ "$event_name" = pull_request ]; then
         [ -n "$pr_base_sha" ] || die "plan-ci requires --pr-base-sha for pull_request"
         changed=$(git diff --name-only "$pr_base_sha" HEAD)
         non_manifest=$(printf '%s\n' "$changed" | grep -xv 'manifest\.json' || true)
+        # Workflow and pinned-tool changes reach every tool the same way, so the canary covers them.
+        non_ci_config=$(printf '%s\n' "$changed" | grep -Ev '^(\.github/|\.mise\.toml$)' || true)
         if [ -n "$changed" ] && [ -z "$non_manifest" ]; then
             matrix_mode=affected
             affected_base_ref=$pr_base_sha
+        elif [ -n "$changed" ] && [ -z "$non_ci_config" ]; then
+            matrix_mode=canary
+            scope_args=(--tools "$(python3 "$DIST_ROOT/scripts/manifest_cli.py" get ci.canary_tools | tr -d '[]" ')")
         fi
+        # Pull requests only compile x86_64; main and releases run its full validation.
+        build_args=(--compile-arch x86_64)
     elif [ -n "$input_base_ref" ]; then
         matrix_mode=affected
         affected_base_ref=$input_base_ref
     fi
-
     if [ "$matrix_mode" = affected ]; then
-        matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix build --affected --base-ref "$affected_base_ref")
-        prefetch_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix prefetch --affected --base-ref "$affected_base_ref")
-    else
-        matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix build)
-        prefetch_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix prefetch)
+        scope_args=(--affected --base-ref "$affected_base_ref")
     fi
-    brew_deps=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" brew-deps build)
+
+    matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix run ${scope_args[@]+"${scope_args[@]}"} ${build_args[@]+"${build_args[@]}"})
+    prefetch_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix prefetch ${scope_args[@]+"${scope_args[@]}"})
+    brew_deps=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" brew-deps run)
     has_work=$(matrix_has_work "$matrix")
     prefetch_has_work=$(matrix_has_work "$prefetch_matrix")
 
@@ -276,7 +282,7 @@ cmd_plan_ci() {
     if [ "$matrix_mode" = affected ]; then
         log "plan-ci: affected_base_ref=$affected_base_ref"
         local affected_list
-        affected_list=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" affected-tools --base-ref "$affected_base_ref" build 2>/dev/null | tr '\n' ' ')
+        affected_list=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" affected-tools --base-ref "$affected_base_ref" run 2>/dev/null | tr '\n' ' ')
         log "plan-ci: affected tools: ${affected_list:-<none>}"
     fi
 
@@ -329,15 +335,15 @@ cmd_plan_release() {
     validate_version "$version"
 
     if [ -n "$affected_base_ref" ]; then
-        ci_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix build --affected --base-ref "$affected_base_ref")
+        ci_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix run --affected --base-ref "$affected_base_ref")
         release_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix release --affected --base-ref "$affected_base_ref")
         prefetch_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix prefetch --affected --base-ref "$affected_base_ref")
     else
-        ci_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix build)
+        ci_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix run)
         release_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix release)
         prefetch_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix prefetch)
     fi
-    ci_brew_deps=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" brew-deps build)
+    ci_brew_deps=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" brew-deps run)
     release_brew_deps=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" brew-deps release)
     has_ci_work=$(matrix_has_work "$ci_matrix")
     has_release_work=$(matrix_has_work "$release_matrix")
@@ -487,7 +493,7 @@ cmd_verify_hf_cache() {
 }
 
 cmd_validate() {
-    local tool="" test_type=build model_tier=smoke bin_dir="" src_dir="" ref="" target_model=""
+    local tool="" test_type=run model_tier=smoke bin_dir="" src_dir="" ref="" target_model=""
     local expected_ggml_head="" run_build=1 clean=0 all_mode=0
     local bench_mode="" bench_runs="" bench_warmups="" bench_output=""
 
@@ -523,8 +529,8 @@ cmd_validate() {
     done
 
     case "$test_type" in
-        unit|build|integration|performance) ;;
-        *) die "invalid --type: ${test_type} (expected unit|build|integration|performance)" ;;
+        compile|run|integration|performance) ;;
+        *) die "invalid --type: ${test_type} (expected compile|run|integration|performance)" ;;
     esac
     case "$model_tier" in
         smoke|full) ;;
@@ -609,7 +615,7 @@ cmd_validate() {
     fi
 
     case "$test_type" in
-        build|integration|performance) gpu_lock_acquire ;;
+        run|integration|performance) gpu_lock_acquire ;;
         *) ;;
     esac
 
@@ -741,7 +747,8 @@ cmd_build() {
     fi
 
     src=$build_work_dir/src
-    build=$build_work_dir/build
+    # Same layout as validation (<src>/build): ccache hashes include paths relative to the build dir.
+    build=$src/build
     stage=$build_work_dir/stage
 
     phase "Build $tool"

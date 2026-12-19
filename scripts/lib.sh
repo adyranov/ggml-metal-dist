@@ -1502,6 +1502,11 @@ build_tool() {
     if [ -n "$arch" ]; then
         ARCH_ARGS=(-DCMAKE_OSX_ARCHITECTURES="$arch")
     fi
+    # x86_64 binaries must run on every Intel Mac with macOS 26, not just the build host's CPU;
+    # without GGML_NATIVE, ggml targets its AVX2/FMA/F16C baseline, which all of them have.
+    if [ "${arch:-$(uname -m)}" = x86_64 ]; then
+        ARCH_ARGS+=(-DGGML_NATIVE=OFF)
+    fi
     detail "build | cmake configure → ${build}"
     run_q cmake -S "$src" -B "$build" \
         -DCMAKE_BUILD_TYPE=Release \
@@ -1554,7 +1559,8 @@ setup_bin_dir() {
     prepare_tool_source "$tool" "$SRC_DIR" "$ref_override"
 
     phase "Build: ${tool}"
-    build_tool "$tool" "$SRC_DIR" "$BUILD_DIR"
+    # Same arch flag as `dist.sh build`, so validation and release compiles share ccache entries.
+    build_tool "$tool" "$SRC_DIR" "$BUILD_DIR" "$(uname -m)"
 }
 
 harness_preamble() {

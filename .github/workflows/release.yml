@@ -77,6 +77,7 @@ jobs:
           [ -z "$BASE_REF" ] || args+=(--base-ref "$BASE_REF")
           ./scripts/dist.sh "${args[@]}"
   build-release:
+    name: build-release (${{ matrix.tool }}, ${{ matrix.arch }})
     needs: [plan, ggml_head, prefetch]
     if: |
       !failure() && !cancelled() &&
@@ -116,14 +117,15 @@ jobs:
       - name: Build and package
         run: |
           set -euo pipefail
+          # Under CCACHE_BASEDIR (the workspace), so compiles hit the cache CI builds left on main.
           ./scripts/dist.sh build "$TOOL" --arch "$ARCH" --version "$VERSION" \
-            --expected-ggml-head "$EXPECTED_GGML_HEAD"
+            --expected-ggml-head "$EXPECTED_GGML_HEAD" --work-dir "$GITHUB_WORKSPACE/.release-work/$TOOL"
           ccache --show-stats || true
       - name: Restore Hugging Face models cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .hf-cache/hub
-          key: hf-models-smoke-${{ matrix.tool }}-${{ hashFiles('manifest.json') }}
+          key: hf-models-smoke-${{ matrix.tool }}-${{ matrix.models_hash }}
           restore-keys: |
             hf-models-smoke-${{ matrix.tool }}-
           enableCrossOsArchive: true
@@ -136,7 +138,7 @@ jobs:
           import json, os
           m = json.loads(os.environ['CI_MATRIX'])
           tool, arch = os.environ['TOOL'], os.environ['ARCH']
-          print('true' if any(r.get('tool')==tool and r.get('arch')==arch and r.get('type')!='unit' for r in m.get('include', [])) else 'false')
+          print('true' if any(r.get('tool')==tool and r.get('arch')==arch and r.get('type')!='compile' for r in m.get('include', [])) else 'false')
           ")
           if [ "$IS_TESTABLE" = "true" ]; then
             HF_HOME=${GITHUB_WORKSPACE}/.hf-cache HF_HUB_CACHE=${GITHUB_WORKSPACE}/.hf-cache/hub HUGGINGFACE_HUB_CACHE=${GITHUB_WORKSPACE}/.hf-cache/hub \
@@ -171,6 +173,13 @@ jobs:
           find "$ARTIFACT_DIR" -maxdepth 1 -type f -print
           test -n "$(find "$ARTIFACT_DIR" -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
           test -n "$(find "$ARTIFACT_DIR" -maxdepth 1 -type f -name '*.sha256' -print -quit)"
+      # Keep only what this build used, so the saved cache stays one build's size.
+      - name: Evict unused ccache entries
+        if: always() && steps.setup_build_env.outputs.ccache_hit != 'true'
+        continue-on-error: true
+        env:
+          RUN_START: ${{ steps.setup_build_env.outputs.ccache_run_start }}
+        run: ccache --evict-older-than "$(( $(date +%s) - RUN_START ))s"
       - name: Save ccache
         if: always() && steps.setup_build_env.outputs.ccache_hit != 'true'
         continue-on-error: true

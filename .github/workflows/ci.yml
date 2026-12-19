@@ -2,18 +2,23 @@ name: CI
 on:
   workflow_dispatch:
   pull_request:
-    paths:
+    paths: &ci-paths
       - 'manifest.json'
       - '.mise.toml'
       - 'scripts/**'
       - '.github/actions/**'
       - '.github/workflows/**'
       - '.github/renovate.json5'
+  # Runs on main save the ccache every pull request restores (PR caches are visible only to their PR).
+  push:
+    branches: [main]
+    paths: *ci-paths
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A cancelled main run saves no ccache, so only pull request runs give way to newer pushes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   plan:
     runs-on: ubuntu-24.04
