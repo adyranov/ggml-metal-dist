@@ -4,7 +4,7 @@ experimental = true
 [tools]
 "aqua:astral-sh/uv" = "latest"
 prek = "latest"
-python = "3.14"
+python = "3.15.3"
 
 [tasks.setup]
 description = "Install repo tools and Git hooks (prek)"
