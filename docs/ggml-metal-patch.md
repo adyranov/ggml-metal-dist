@@ -7,9 +7,9 @@ The stock backend assumes Apple-Silicon traits that do not hold elsewhere: unifi
 ## 🧩 Patches
 
 - **Device profile**: vendor classification, `simd_width` probe (`threadExecutionWidth`), discrete-memory upload/download/memset fixes, and non-UMA concurrent-dispatch disable.
-- **Reduction enablement**: `has_simdgroup_reduction` on AMD/Intel via `MTLGPUFamilyCommon2`; `has_simdgroup_mm` stays Apple-only. A trusted-reduction gate admits reduction ops only on validated configs (ARM Mac any width, AMD RDNA2 width 32) and falls back to CPU otherwise.
+- **Reduction enablement**: `has_simdgroup_reduction` on AMD/Intel via `MTLGPUFamilyCommon2`; `has_simdgroup_mm` stays Apple-only. A trusted-reduction gate admits reduction ops only on validated configs (Apple Silicon and AMD RDNA2, both width 32) and falls back to CPU otherwise.
 - **Width-agnostic kernels**: `FC_SIMD_WIDTH` function constant injected from the probed width; reduction kernels NW-parametrized (no literal 32). Barrier-based shared-memory reduction for soft_max, the norm family, and `mul_mv`; auto on Intel. Quant/k-quant fixes for variable width, plus a `float`-cast `simd_min`/`simd_max(half)` shim for GCN/Vega.
-- **Flash attention**: scalar kernel (adapts to runtime width) for square F16/Q8_0/Q4_0 and the non-square MLA shape (dk=576, dv=512); it skips KV rows masked with `-inf`. On AMD RDNA2 (width 32) the vectorized kernel handles masked small-batch decode and a blocked prefill kernel (`fa_pf_amd`) handles batches of 32 or more; Intel and width 64 stay scalar. The vec kernel uses the float-cast `simd_max` shim for its skip-block test and keeps every simdgroup on the same barriers, since on AMD a `simdgroup_barrier` synchronizes the threadgroup. An opt-in tiled kernel (dk=dv=64) and Intel chunked dispatch avoid command-buffer timeouts.
+- **Flash attention**: scalar kernel (adapts to runtime width) for square F16/Q8_0/Q4_0 and the non-square MLA shape (dk=576, dv=512); it skips KV rows masked with `-inf`. On AMD RDNA2 (width 32) the vectorized kernel handles masked small-batch decode and a blocked prefill kernel (`fa_pf_amd`) handles batches of 32 or more; Intel and width 64 stay scalar. The vec kernel uses the float-cast `simd_max` shim for its skip-block test and keeps every simdgroup on the same barriers, since on AMD a `simdgroup_barrier` synchronizes the threadgroup. Intel dispatch is chunked to avoid command-buffer timeouts.
 - **Matmul**: tiled GEMM (`kernel_mul_mat_tiled`) and tiled `mul_mat_id` for GPUs without `simdgroup_mm`, avoiding the slow per-column `mul_mv` watchdog timeout. Backend support for transposed `src1` and strided `sum_rows`.
 - **AMD wave32 tuning**: Q4_0 and Q5_K mat-vec row counts tuned for RDNA.
 - **Concat**: rows are copied as `uint4`; AMD miscompiles the 8-wide vectors of 2-byte types the stock kernel used.
@@ -23,10 +23,9 @@ Touched files: `src/ggml-metal/*` and `tests/test-backend-ops.cpp`; the extensio
 | Var | Effect |
 | --- | --- |
 | `GGML_METAL_SIMD_WIDTH=<n>` | force probed width |
-| `GGML_METAL_VERIFIED_{APPLE,AMD,INTEL}=1` | trust reductions for a CPU-gated vendor |
+| `GGML_METAL_VERIFIED=1` | trust reductions on a CPU-gated config |
 | `GGML_METAL_REDUCE_SHMEM=1` | force shared-memory reduction (auto on Intel) |
 | `GGML_METAL_FA_SCALAR=1` | force scalar flash-attention |
-| `GGML_METAL_FA_INTEL=1` | force tiled flash-attention |
 | `GGML_METAL_MM_TILED=1` | force tiled matmul |
 | `GGML_METAL_FUSION_DISABLE=1` | disable op fusion (upstream) |
 
