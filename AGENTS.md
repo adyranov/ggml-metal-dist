@@ -27,7 +27,7 @@ Self-contained build, validation, and release pipeline for Metal-enabled ggml to
 ./scripts/dist.sh validate <tool> --full    # full validation suite
 ./scripts/dist.sh build <tool> --arch $(uname -m) --version v26.6.0 # prebuilt tarball
 python3 scripts/manifest_cli.py tools           # list tools
-pre-commit run --all-files                   # run all linters (matches CI)
+mise run lint                                # run all linters via prek (matches CI)
 ```
 
 ## Invariants
@@ -37,7 +37,7 @@ pre-commit run --all-files                   # run all linters (matches CI)
 - **Integration only**: do not edit upstream/vendored code from here; app changes must be manifest patches.
 - **`upstream_ref` tags**: pinned to upstream release tags; Renovate opens PRs when new tags appear.
 - **Secrets/artifacts**: never commit secrets, runner tokens, or build artifacts.
-- **Linters**: never weaken hooks to pass; fix the underlying issue. Run `pre-commit run --all-files` before finishing.
+- **Linters**: never weaken hooks to pass; fix the underlying issue. Run `mise run lint` before finishing.
 
 ## CLI tools
 

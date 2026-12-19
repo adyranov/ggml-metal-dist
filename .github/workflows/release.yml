@@ -50,7 +50,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.prefetch_has_work == 'true'
     uses: ./.github/workflows/_prefetch.yml
-    secrets: inherit
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     with:
       tier: smoke
       matrix: ${{ needs.plan.outputs.prefetch_matrix }}
