@@ -1216,6 +1216,21 @@ audit_no_vendored_deps() {
     done
 }
 
+audit_system_linkage() {
+    # A tool with no depends_on ships to machines without Homebrew, so its binaries
+    # may link only macOS libraries and their own package.
+    local stage=$1 bad
+    bad=$(find "$stage" -type f \( -perm +111 -o -name '*.dylib' \) -print0 \
+        | while IFS= read -r -d '' f; do
+            file "$f" | grep -q 'Mach-O' || continue
+            otool -L "$f" | tail -n +2 | awk '{print $1}' \
+                | grep -vE '^(/usr/lib/|/System/Library/|@rpath/|@loader_path/|@executable_path/)' \
+                | sed "s|^|${f#"$stage"/}: |" || true
+        done)
+    [ -z "$bad" ] || die "non-system linkage in $stage:
+$bad"
+}
+
 hf_cli() {
     if command -v hf >/dev/null 2>&1; then
         printf '%s\n' hf

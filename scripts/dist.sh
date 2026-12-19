@@ -767,6 +767,8 @@ cmd_build() {
             [ -n "$dep" ] || continue
             audit_no_vendored_deps "$stage" "$dep"
         done
+    else
+        audit_system_linkage "$stage"
     fi
 
     if [ "$no_tar" = 0 ]; then
