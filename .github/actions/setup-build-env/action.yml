@@ -19,6 +19,9 @@ outputs:
   ccache_hit:
     description: Whether ccache restore found an exact key
     value: ${{ steps.ccache-restore.outputs.cache-hit }}
+  ccache_run_start:
+    description: Unix time this run started using ccache; entries unused since then can be evicted before saving
+    value: ${{ steps.ccache-start.outputs.start }}
 runs:
   using: composite
   steps:
@@ -80,3 +83,13 @@ runs:
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
         } >> "$GITHUB_ENV"
+    - name: Start ccache run
+      id: ccache-start
+      if: inputs.enable_ccache == 'true'
+      shell: bash
+      env:
+        CCACHE_DIR: ${{ github.workspace }}/.ccache
+      run: |
+        # A restored cache carries earlier runs' counters; report this run's hit rate alone.
+        ccache --zero-stats
+        echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"

@@ -9,6 +9,10 @@
         "arch": "arm64",
         "runs_on": "macos-26"
       }
+    ],
+    "canary_tools": [
+      "ggml",
+      "llama-cpp"
     ]
   },
   "repos": {

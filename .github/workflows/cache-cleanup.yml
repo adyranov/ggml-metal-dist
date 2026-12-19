@@ -1,0 +1,22 @@
+name: Cache cleanup
+# A closed pull request's caches are unreachable from other refs but still count toward the
+# repository's 10 GB limit, where they would evict main's ccache and model caches.
+on:
+  pull_request:
+    types: [closed]
+permissions:
+  actions: write
+concurrency:
+  group: cache-cleanup-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Delete the pull request's caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: gh cache delete --all --ref "$PR_REF" --succeed-on-no-caches

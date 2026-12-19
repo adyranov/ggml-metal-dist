@@ -247,27 +247,33 @@ cmd_plan_ci() {
         shift
     done
 
-    local matrix_mode=all affected_base_ref="" changed non_manifest matrix brew_deps has_work
+    local matrix_mode=all affected_base_ref="" changed non_manifest non_ci_config matrix brew_deps has_work
+    local -a scope_args=() build_args=()
     if [ "$event_name" = pull_request ]; then
         [ -n "$pr_base_sha" ] || die "plan-ci requires --pr-base-sha for pull_request"
         changed=$(git diff --name-only "$pr_base_sha" HEAD)
         non_manifest=$(printf '%s\n' "$changed" | grep -xv 'manifest\.json' || true)
+        # Workflow and pinned-tool changes reach every tool the same way, so the canary covers them.
+        non_ci_config=$(printf '%s\n' "$changed" | grep -Ev '^(\.github/|\.mise\.toml$)' || true)
         if [ -n "$changed" ] && [ -z "$non_manifest" ]; then
             matrix_mode=affected
             affected_base_ref=$pr_base_sha
+        elif [ -n "$changed" ] && [ -z "$non_ci_config" ]; then
+            matrix_mode=canary
+            scope_args=(--tools "$(python3 "$DIST_ROOT/scripts/manifest_cli.py" get ci.canary_tools | tr -d '[]" ')")
         fi
+        # Pull requests only compile x86_64; main and releases run its full validation.
+        build_args=(--unit-arch x86_64)
     elif [ -n "$input_base_ref" ]; then
         matrix_mode=affected
         affected_base_ref=$input_base_ref
     fi
-
     if [ "$matrix_mode" = affected ]; then
-        matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix build --affected --base-ref "$affected_base_ref")
-        prefetch_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix prefetch --affected --base-ref "$affected_base_ref")
-    else
-        matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix build)
-        prefetch_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix prefetch)
+        scope_args=(--affected --base-ref "$affected_base_ref")
     fi
+
+    matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix build ${scope_args[@]+"${scope_args[@]}"} ${build_args[@]+"${build_args[@]}"})
+    prefetch_matrix=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" matrix prefetch ${scope_args[@]+"${scope_args[@]}"})
     brew_deps=$(python3 "$DIST_ROOT/scripts/manifest_cli.py" brew-deps build)
     has_work=$(matrix_has_work "$matrix")
     prefetch_has_work=$(matrix_has_work "$prefetch_matrix")
@@ -741,7 +747,8 @@ cmd_build() {
     fi
 
     src=$build_work_dir/src
-    build=$build_work_dir/build
+    # Same layout as validation (<src>/build): ccache hashes include paths relative to the build dir.
+    build=$src/build
     stage=$build_work_dir/stage
 
     phase "Build $tool"
