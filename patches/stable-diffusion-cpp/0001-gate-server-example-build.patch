@@ -1,19 +1,24 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 3c2b7b4..aee0434 100644
+index a3a0100..a845c11 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -97,4 +97,4 @@
+@@ -110,7 +110,7 @@ option(SD_BUILD_SHARED_GGML_LIB      "sd: build ggml as a separate shared lib" O
  option(SD_USE_SYSTEM_GGML            "sd: use system-installed GGML library" OFF)
+ option(SD_USE_UPSTREAM_GGML          "sd: build with upstream GGML instead of the patched GGML extensions" OFF)
+ set(SD_GGML_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ggml" CACHE PATH "sd: ggml source directory (also supplies private headers for system ggml)")
 -#option(SD_BUILD_SERVER               "sd: build server example"                           ON)
 +option(SD_BUILD_SERVER               "sd: build server example" ${SD_STANDALONE})
--
-+
+
  set(CMAKE_C_STANDARD 11)
+ set(CMAKE_C_STANDARD_REQUIRED true)
 diff --git a/examples/CMakeLists.txt b/examples/CMakeLists.txt
-index dc8150a..0e83372 100644
+index 648e5a6..060f195 100644
 --- a/examples/CMakeLists.txt
 +++ b/examples/CMakeLists.txt
-@@ -4 +4,3 @@ add_subdirectory(cli)
+@@ -38,4 +38,6 @@ function(sd_add_download target)
+ endfunction()
+
+ add_subdirectory(cli)
 -add_subdirectory(server)
 +if(SD_BUILD_SERVER)
 +    add_subdirectory(server)

@@ -14,3 +14,5 @@ __pycache__/
 .vscode/tasks.json
 .plannotator/
 .slim/deepwork/
+bench-results/
+.gpu.lock/

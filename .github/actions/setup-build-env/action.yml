@@ -1,11 +1,8 @@
 name: Set up build environment
-description: Checkout, cache Homebrew downloads and ccache, install dependencies, export env vars
+description: Checkout, cache ccache, install build tools, export env vars
 inputs:
   brew_deps:
     description: Space-separated Homebrew packages to install
-    required: true
-  runs_on:
-    description: Runner label (used for cache key)
     required: true
   tool:
     description: Tool name (used for ccache key)
@@ -28,13 +25,6 @@ runs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Cache Homebrew downloads
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/Library/Caches/Homebrew/downloads
-        key: brew-${{ inputs.runs_on }}-${{ hashFiles('manifest.json') }}
-        restore-keys: |
-          brew-${{ inputs.runs_on }}-
     - name: Cache ccache
       id: ccache-restore
       if: inputs.enable_ccache == 'true'
@@ -44,25 +34,41 @@ runs:
         key: ccache-${{ inputs.cache_prefix }}${{ inputs.tool }}-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
         restore-keys: |
           ccache-${{ inputs.cache_prefix }}${{ inputs.tool }}-${{ runner.os }}-${{ runner.arch }}-
-    - name: Install Homebrew packages
+    - name: Install build tools
       shell: bash
       env:
         BREW_DEPS: ${{ inputs.brew_deps }}
+        CCACHE_VERSION: "4.14.4"
+        CCACHE_SHA256: de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72
         HOMEBREW_NO_AUTO_UPDATE: "1"
         HOMEBREW_NO_INSTALL_CLEANUP: "1"
         HOMEBREW_NO_ENV_HINTS: "1"
         HOMEBREW_REQUIRE_TAP_TRUST: "1"
       run: |
-        brew untap aws/tap 2>/dev/null || true
-        brew untap azure/bicep 2>/dev/null || true
-        brew trust --formula azure/bicep/bicep 2>/dev/null || true
-        # Only install packages not already present to avoid "already installed" noise
+        # Homebrew has no Intel bottles (Tier 3) and builds ccache from source; use the official universal binary.
+        if ! command -v ccache >/dev/null; then
+          curl -fsSL -o "$RUNNER_TEMP/ccache.tar.gz" \
+            "https://github.com/ccache/ccache/releases/download/v${CCACHE_VERSION}/ccache-${CCACHE_VERSION}-darwin.tar.gz"
+          echo "${CCACHE_SHA256}  $RUNNER_TEMP/ccache.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/ccache"
+          tar xzf "$RUNNER_TEMP/ccache.tar.gz" -C "$RUNNER_TEMP/ccache"
+          ccache_bin=$(find "$RUNNER_TEMP/ccache" -type f -name ccache -perm -u+x | head -n 1)
+          [ -n "$ccache_bin" ] || { echo "ccache binary not found in release tarball" >&2; exit 1; }
+          "$ccache_bin" --version | head -n 1
+          dirname "$ccache_bin" >> "$GITHUB_PATH"
+        fi
+        # Tools the runner image already provides (cmake) are used as-is; brew installs only the rest.
         pkgs_to_install=""
-        for pkg in ccache $BREW_DEPS; do
-          brew list --formula "$pkg" &>/dev/null || pkgs_to_install="$pkgs_to_install $pkg"
+        for pkg in $BREW_DEPS; do
+          command -v "$pkg" >/dev/null || brew list --formula "$pkg" &>/dev/null || pkgs_to_install="$pkgs_to_install $pkg"
         done
-        # shellcheck disable=SC2086
-        [ -z "$pkgs_to_install" ] || brew install $pkgs_to_install
+        if [ -n "$pkgs_to_install" ]; then
+          brew untap aws/tap 2>/dev/null || true
+          brew untap azure/bicep 2>/dev/null || true
+          brew trust --formula azure/bicep/bicep 2>/dev/null || true
+          # shellcheck disable=SC2086
+          brew install $pkgs_to_install
+        fi
     - name: Export build environment variables
       shell: bash
       run: |

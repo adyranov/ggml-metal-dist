@@ -50,6 +50,7 @@ _REQUIRED_APP_REPO_KEYS = ("upstream_url", "upstream_ref")
 _REQUIRED_TOOL_KEYS = ("repo", "pipelines")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _DIGEST_REQUIRED_TOOLS = {"transcribe-cpp"}
+KNOWN_PIPELINES = ("unit", "prefetch", "build", "integration", "performance", "release")
 
 
 def _validate_manifest(
@@ -91,6 +92,12 @@ def _validate_manifest(
         for key in _REQUIRED_TOOL_KEYS:
             if key not in tool:
                 sys.exit(f"tool '{name}' missing required key: {key}")
+        pipelines = tool.get("pipelines")
+        if not isinstance(pipelines, list):
+            sys.exit(f"tool '{name}' pipelines must be a list")
+        for pipeline in pipelines:
+            if pipeline not in KNOWN_PIPELINES:
+                sys.exit(f"tool '{name}' declares unknown pipeline: {pipeline}")
     if require_adapters:
         _validate_model_adapters(data)
 

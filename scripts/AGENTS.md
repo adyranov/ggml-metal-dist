@@ -26,5 +26,7 @@ Enforced by `editorconfig-checker`: shell/Python multiples of 4.
 | Path | Role |
 | --- | --- |
 | `dist.sh` | Public manifest-driven pipeline CLI |
-| `lib.sh` | Shared helpers (clone, build, HF fetch, harness + benchmark presentation, ccache) |
+| `lib.sh` | Shared helpers (clone, build, HF fetch, harness + benchmark presentation, ccache, GPU lock) |
+| `fork.sh` | Local fork harness: smoke/full validation and A/B benchmarking |
+| `benchmark.py` | Sample statistics, artifacts, and the A/B verdict |
 | `validate/` | Per-tool harness scripts |

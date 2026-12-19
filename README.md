@@ -25,12 +25,12 @@ App compatibility patches live under `patches/<app>/`. The patched ggml fork int
 
 ## 📥 Install (end users)
 
-Prebuilt, Metal-enabled binaries are published as [GitHub Release](https://github.com/adyranov/ggml-metal-dist/releases) assets after each release. Requires **macOS 15 (Sequoia) or newer**.
+Prebuilt, Metal-enabled binaries are published as [GitHub Release](https://github.com/adyranov/ggml-metal-dist/releases) assets after each release. Requires **macOS 26 (Tahoe) or newer**.
 
 ```sh
 brew tap adyranov/tap
 brew install adyranov/tap/llama-cpp              # llama.cpp
-brew install adyranov/tap/whisper-cpp            # whisper.cpp (needs sdl2)
+brew install adyranov/tap/whisper-cpp            # whisper.cpp
 brew install adyranov/tap/stable-diffusion-cpp   # stable-diffusion.cpp
 brew install adyranov/tap/crispasr               # CrispASR
 brew install adyranov/tap/transcribe-cpp         # transcribe.cpp (multi-model ASR)
@@ -56,10 +56,10 @@ All validation is best-effort and can't cover the full spectrum of Mac GPUs. Any
 | Need it for | Install |
 | --- | --- |
 | Compiling (all tools) | Xcode Command Line Tools (`xcode-select --install`), CMake, Git |
-| Build/runtime deps | [Homebrew](https://brew.sh) — `cmake`, `openssl@3` (llama), `sdl2` (whisper) |
+| Build deps | `cmake` |
 | Running validation | Python 3, Hugging Face CLI — `pip install 'huggingface_hub[cli]'` |
 | Linting (dev) | [pre-commit](https://pre-commit.com/) — `pip install pre-commit` |
-| Runtime (any tool) | macOS 15 (Sequoia)+ |
+| Runtime (any tool) | macOS 26 (Tahoe)+ |
 
 Exact per-tool dependencies are declared in [`manifest.json`](manifest.json) and installed automatically in CI.
 
@@ -75,6 +75,8 @@ VERSION=v26.6.0
 ```
 
 See `./scripts/dist.sh` (no args) for all subcommands: `plan-ci`, `plan-release`, `reconcile-ggml`, `prefetch`, `validate`, `build`, `publish-release`.
+
+Working on a local ggml fork checkout? `./scripts/fork.sh smoke|full` build-validates every tool against it, and `./scripts/fork.sh ab A B` benchmarks two fork variants side by side. See [`docs/benchmarking.md`](docs/benchmarking.md).
 
 ## 🏷️ Versioning
 

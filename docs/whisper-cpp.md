@@ -4,19 +4,14 @@ Metal-enabled [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with embedd
 
 ## 📦 Shipped binaries
 
-Core: `whisper-cli`, `whisper-bench`, `whisper-server`, `whisper-quantize`
-
-Interactive (require SDL2): `whisper-stream`, `whisper-command`,
-`whisper-talk-llama`, `whisper-lsp`, `whisper-vad-speech-segments`
+`whisper-cli`, `whisper-bench`, `whisper-server`, `whisper-quantize`,
+`whisper-vad-speech-segments`, `parakeet-cli`, `parakeet-quantize`
 
 ## 🧱 Runtime dependencies
 
-**SDL2** (Simple DirectMedia Layer) provides microphone capture and audio playback.
-Only the **interactive** tools above link against it. File-based transcription
-(`whisper-cli`, `whisper-bench`, `whisper-server`) does not use SDL2 at runtime.
-
-The formula declares `depends_on "sdl2"` for the interactive tools. Patched
-ggml is statically linked into the shipped tools.
+None: patched ggml is statically linked into the shipped tools. The build sets
+`-DWHISPER_SDL2=OFF`, so the microphone tools that need SDL2 (`whisper-stream`,
+`whisper-command`, `whisper-talk-llama`, `whisper-lsp`) are not shipped.
 
 ## 🧪 Validation
 

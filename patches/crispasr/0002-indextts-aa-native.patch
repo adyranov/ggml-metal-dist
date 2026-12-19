@@ -1,7 +1,10 @@
 diff --git a/src/indextts_voc.cpp b/src/indextts_voc.cpp
+index 9fab640..75e2ac9 100644
 --- a/src/indextts_voc.cpp
 +++ b/src/indextts_voc.cpp
-@@ -1123,10 +1123,4 @@
+@@ -1128,13 +1128,7 @@ static ggml_cgraph* build_bigvgan_graph(indextts_voc_context* c, int T_in) {
+                     ggml_tensor* usf1 = T(ts, key);
+                     std::snprintf(key, sizeof(key), "resb.%d.act.%d.ds.filter", rb_idx, act_idx_1);
                      ggml_tensor* dsf1 = T(ts, key);
 -                    if (aa_use_native()) {
 -                        x = aa_snake_beta_native(ctx0, x, alpha1, beta1, usf1, dsf1);
@@ -13,7 +16,10 @@ diff --git a/src/indextts_voc.cpp b/src/indextts_voc.cpp
 +                    x = aa_snake_beta_native(ctx0, x, alpha1, beta1, usf1, dsf1);
                  } else {
                      x = snake_beta_raw(ctx0, x, alpha1, beta1);
-@@ -1157,10 +1157,4 @@
+                 }
+@@ -1162,13 +1156,7 @@ static ggml_cgraph* build_bigvgan_graph(indextts_voc_context* c, int T_in) {
+                     ggml_tensor* usf2 = T(ts, key);
+                     std::snprintf(key, sizeof(key), "resb.%d.act.%d.ds.filter", rb_idx, act_idx_2);
                      ggml_tensor* dsf2 = T(ts, key);
 -                    if (aa_use_native()) {
 -                        x = aa_snake_beta_native(ctx0, x, alpha2, beta2, usf2, dsf2);
@@ -25,7 +31,10 @@ diff --git a/src/indextts_voc.cpp b/src/indextts_voc.cpp
 +                    x = aa_snake_beta_native(ctx0, x, alpha2, beta2, usf2, dsf2);
                  } else {
                      x = snake_beta_raw(ctx0, x, alpha2, beta2);
-@@ -1206,10 +1206,4 @@
+                 }
+@@ -1211,13 +1199,7 @@ static ggml_cgraph* build_bigvgan_graph(indextts_voc_context* c, int T_in) {
+         if (c->use_aa) {
+             ggml_tensor* usf_post = T(ts, "activation_post.us.filter");
              ggml_tensor* dsf_post = T(ts, "activation_post.ds.filter");
 -            if (aa_use_native()) {
 -                x = aa_snake_beta_native(ctx0, x, alpha_post, beta_post, usf_post, dsf_post);
@@ -37,7 +46,11 @@ diff --git a/src/indextts_voc.cpp b/src/indextts_voc.cpp
 +            x = aa_snake_beta_native(ctx0, x, alpha_post, beta_post, usf_post, dsf_post);
          } else {
              x = snake_beta_raw(ctx0, x, alpha_post, beta_post);
-@@ -1345,33 +1345,15 @@
+         }
+@@ -1349,37 +1331,19 @@ extern "C" struct indextts_voc_context* indextts_voc_init(const char* path, int
+                 hp.resblock_dilations[1], hp.resblock_dilations[2]);
+     }
+
 -    // Backend — Step A: when AA SnakeBeta is on, the activation is a CPU-only
 -    // custom op (`ggml_map_custom1`). Mixing it with a GPU backend forces a
 -    // Metal → CPU → Metal sync per AMP block (≈ 20 sites). The sync overhead
@@ -46,7 +59,7 @@ diff --git a/src/indextts_voc.cpp b/src/indextts_voc.cpp
 -    // users don't have to remember `--no-gpu` for IndexTTS. Set
 -    // INDEXTTS_VOC_FORCE_GPU=1 to opt back into the slow mixed path (useful
 -    // for the benchmark history once Step B/C lift the AA op to GPU).
-     c->backend_cpu = ggml_backend_cpu_init();
+     c->backend_cpu = core_cpu_backend::init();
      if (!c->backend_cpu) {
          fprintf(stderr, "indextts-voc: failed to init CPU backend\n");
          delete c;
@@ -73,3 +86,4 @@ diff --git a/src/indextts_voc.cpp b/src/indextts_voc.cpp
 -    }
 
      // Pass 2: weights
+     {

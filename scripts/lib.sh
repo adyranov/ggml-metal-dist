@@ -4,6 +4,8 @@ set -euo pipefail
 
 DIST_ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 MANIFEST=${MANIFEST:-$DIST_ROOT/manifest.json}
+# Minimum macOS for every binary; matches `depends_on macos:` in the Homebrew tap formulae.
+MACOS_MIN=26.0
 
 die() { printf 'FATAL: %s\n' "$*" >&2; exit 1; }
 # Diagnostics go to stderr so functions can return values via stdout cleanly.
@@ -17,8 +19,48 @@ _cleanup_tmp() {
         rm -f "${_TMPFILES[@]}" 2>/dev/null || true
     fi
 }
-trap _cleanup_tmp EXIT
+_on_exit() {
+    _cleanup_tmp
+    gpu_lock_release
+}
+trap _on_exit EXIT
 _mktmp() { local f; f=$(mktemp); _TMPFILES+=("$f"); printf '%s' "$f"; }
+
+# --- GPU lock ---
+# One GPU workload at a time: a mkdir lock whose pid file names the holder. The
+# holder exports DIST_GPU_LOCK_HELD=1 so child processes skip acquiring, and
+# _on_exit releases it. shortcut: a holder that dies between mkdir and writing
+# its pid file leaves a lock that must be removed by hand.
+GPU_LOCK_DIR=${GPU_LOCK_DIR:-$DIST_ROOT/.gpu.lock}
+_GPU_LOCK_OWNED=0
+
+gpu_lock_acquire() {
+    local pid waited=0
+    [ "${DIST_GPU_LOCK_HELD:-0}" = 1 ] && return 0
+    until mkdir "$GPU_LOCK_DIR" 2> /dev/null; do
+        pid=$(cat "$GPU_LOCK_DIR/pid" 2> /dev/null || true)
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2> /dev/null; then
+            log "gpu lock | stale lock from pid ${pid}, taking over"
+            rm -rf "$GPU_LOCK_DIR"
+            continue
+        fi
+        if [ $((waited % 30)) -eq 0 ]; then
+            log "gpu lock | waiting for pid ${pid:-unknown} (${waited}s)"
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    printf '%s\n' "$$" > "$GPU_LOCK_DIR/pid"
+    _GPU_LOCK_OWNED=1
+    export DIST_GPU_LOCK_HELD=1
+}
+
+gpu_lock_release() {
+    [ "$_GPU_LOCK_OWNED" = 1 ] || return 0
+    rm -rf "$GPU_LOCK_DIR"
+    _GPU_LOCK_OWNED=0
+    unset DIST_GPU_LOCK_HELD
+}
 
 # --- harness presentation (stderr only) ---
 # Colors and emojis when stderr is a TTY. Disable with NO_COLOR or NO_EMOJI.
@@ -258,14 +300,28 @@ parse_validate_cli() {
             --model) shift; TARGET_MODEL="${1:-}" ;;
             --ref) shift; REF="${1:-}" ;;
             --no-build) RUN_BUILD=0 ;;
+            --bench-mode) shift; BENCH_MODE="${1:-}" ;;
+            --runs) shift; BENCH_RUNS="${1:-}" ;;
+            --warmups) shift; BENCH_WARMUPS="${1:-}" ;;
+            --bench-output) shift; BENCH_OUTPUT="${1:-}" ;;
             -h|--help)
-                echo "Usage: $(basename "$0") [--type TYPE] [--tier smoke|full] [--model NAME] [--ref REF] [--no-build]"
+                echo "Usage: $(basename "$0") [--type TYPE] [--tier smoke|full] [--model NAME] [--ref REF] [--no-build] [--bench-mode cold|warm] [--runs N] [--warmups N] [--bench-output PATH]"
                 exit 0
                 ;;
             *) die "unknown validation option for $(basename "$0"): $1" ;;
         esac
         shift
     done
+    case "${BENCH_MODE:-cold}" in
+        cold|warm) ;;
+        *) die "invalid --bench-mode: ${BENCH_MODE} (expected cold|warm)" ;;
+    esac
+    if [ -n "${BENCH_RUNS:-}" ] && ! [[ "$BENCH_RUNS" =~ ^[0-9]+$ ]]; then
+        die "invalid --runs: ${BENCH_RUNS} (expected a non-negative integer)"
+    fi
+    if [ -n "${BENCH_WARMUPS:-}" ] && ! [[ "$BENCH_WARMUPS" =~ ^[0-9]+$ ]]; then
+        die "invalid --warmups: ${BENCH_WARMUPS} (expected a non-negative integer)"
+    fi
 }
 
 harness_summary() {
@@ -298,19 +354,167 @@ harness_summary() {
 }
 
 BENCH_ROWS=""
+BENCH_SAMPLES=""
 
 bench_reset() {
     BENCH_ROWS=""
+    BENCH_SAMPLES=""
 }
 
+# Record a benchmark row. The classic table row (model, metric, value) is always
+# kept; numeric values are additionally collected as raw observations (mode,
+# model, metric, unit, value) for median/p95 statistics and the machine-readable
+# artifact. Optional trailing args override the unit and mode; defaults are
+# "s" and $BENCH_MODE (or "cold").
 bench_row() {
-    local model=$1 metric=$2 value=$3
+    local model=$1 metric=$2 value=$3 unit=${4:-${BENCH_UNIT:-s}} mode=${5:-${BENCH_MODE:-cold}}
     BENCH_ROWS="${BENCH_ROWS}${model}	${metric}	${value}
 "
+    if [[ "$value" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        BENCH_SAMPLES="${BENCH_SAMPLES}${mode}	${model}	${metric}	${unit}	${value}
+"
+    fi
 }
 
 bench_warn() {
     printf 'WARN: %s\n' "$*" >&2
+}
+
+# Parse native perf lines from test-backend-ops perf output in RUN_OUTPUT:
+#   "  MUL_MAT(PARAMS):  8 runs -  123.45 us/run - 2.10 MFLOP/run -  17.02 GFLOPS"
+# Emits "LABEL<TAB>US[<TAB>GFLOPS]" per line (label keeps the op name and
+# params; GFLOPS is normalized and omitted for bandwidth-only ops) to stdout.
+parse_ggml_perf() {
+    printf '%s\n' "$RUN_OUTPUT" | awk '
+        BEGIN { scale["k"] = 1e-6; scale["M"] = 1e-3; scale["G"] = 1; scale["T"] = 1e3 }
+        /us\/run/ {
+            line = $0
+            gsub(/\033\[[0-9;]*m/, "", line)
+            sub(/^[[:space:]]*/, "", line)
+            label = substr(line, 1, index(line, "):") + 1)
+            n = split(line, f, /[[:space:]]+/)
+            us = ""
+            gf = ""
+            for (i = 2; i <= n; i++) {
+                if (f[i] == "us/run" && f[i - 1] ~ /^[0-9]+(\.[0-9]+)?$/) us = f[i - 1]
+                if (f[i] ~ /^[kMGT]FLOPS$/ && f[i - 1] ~ /^[0-9]+(\.[0-9]+)?$/) {
+                    gf = f[i - 1] * scale[substr(f[i], 1, 1)]
+                }
+            }
+            if (us != "") print label "\t" us (gf != "" ? "\t" gf : "")
+        }
+    '
+}
+
+# Extract per-repetition t/s samples from llama-bench -o json output in
+# RUN_OUTPUT; emits "<metric>\t<value>" lines on stdout and exits 1 when no JSON
+# array parses.
+parse_llama_bench_json() {
+    local json_file
+    json_file=$(_mktmp)
+    printf '%s' "$RUN_OUTPUT" > "$json_file"
+    python3 - "$json_file" << 'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    out = f.read()
+start = -1
+while True:
+    start = out.find("[", start + 1)
+    if start < 0:
+        raise SystemExit(1)
+    end = out.rfind("]")
+    if end < start:
+        continue
+    try:
+        tests = json.loads(out[start : end + 1])
+    except json.JSONDecodeError:
+        continue
+    if isinstance(tests, list):
+        break
+for t in tests:
+    if t.get("n_prompt") == 512 and t.get("n_gen") == 0:
+        metric = "pp512 t/s"
+    elif t.get("n_prompt") == 0 and t.get("n_gen") == 128:
+        metric = "tg128 t/s"
+    else:
+        continue
+    for value in t.get("samples_ts", []):
+        print(f"{metric}\t{value}")
+PY
+}
+
+# Monotonic seconds from the shared benchmark core (stdlib-only timing helper).
+benchmark_now() {
+    python3 "$DIST_ROOT/scripts/benchmark.py" now
+}
+
+# Build the --meta JSON for benchmark.py aggregate (tool/ref/mode/runs/warmups
+# plus host and architecture; observations inherit host/ref/arch from meta).
+# When the harness runs with an injected ggml checkout it exports
+# BENCH_GGML_SHA / BENCH_FORK_URL / BENCH_TOOL_REF, which are recorded on the
+# artifact metadata so consumers can verify the exact source of each result.
+bench_meta_json() {
+    local tool=$1 ref=$2 mode=$3 runs=$4 warmups=$5
+    python3 - "$tool" "$ref" "$mode" "$runs" "$warmups" "$(bench_host_line)" "$(uname -m 2>/dev/null || true)" <<'PY'
+import json
+import os
+import sys
+
+tool, ref, mode, runs, warmups, host, arch = sys.argv[1:]
+meta = {
+    "tool": tool,
+    "ref": ref,
+    "mode": mode,
+    "runs": int(runs),
+    "warmups": int(warmups),
+    "host": host,
+    "arch": arch,
+}
+for key, env_name in (
+    ("ggml_sha", "BENCH_GGML_SHA"),
+    ("fork_url", "BENCH_FORK_URL"),
+    ("tool_ref", "BENCH_TOOL_REF"),
+):
+    value = os.environ.get(env_name, "")
+    if value:
+        meta[key] = value
+print(json.dumps(meta, sort_keys=True, separators=(",", ":")))
+PY
+}
+
+# Render deterministic median/p95 rows from an aggregate artifact (stdout).
+bench_stats_table() {
+    python3 - "$1" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    artifact = json.load(f)
+
+rows = []
+for s in artifact.get("series", []):
+    rows.append(
+        [
+            s["model"],
+            s["metric"],
+            s["mode"],
+            s["unit"],
+            str(s["count"]),
+            "n/a" if s["median"] is None else format(s["median"], ".3f"),
+            "n/a" if s["p95"] is None else format(s["p95"], ".3f"),
+            "valid" if s["valid"] else "invalid",
+        ]
+    )
+if not rows:
+    raise SystemExit(0)
+header = ["model", "metric", "mode", "unit", "count", "median", "p95", "valid"]
+all_rows = [header] + rows
+widths = [max(len(row[i]) for row in all_rows) for i in range(len(header))]
+for row in all_rows:
+    print(" ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)))
+PY
 }
 
 bench_host_line() {
@@ -335,17 +539,52 @@ bench_host_line() {
     printf '%s' "${parts[*]}"
 }
 
-# Print a commit-ready summary block to stdout (diagnostics stay on stderr).
+# Print a commit-ready summary block to stdout (diagnostics stay on stderr):
+# host/ref/date header, the classic model/metric/value table, and median/p95
+# rows. Numeric samples are aggregated into a machine-readable artifact via
+# benchmark.py; the artifact path is logged to stderr. Optional trailing flags:
+# --mode, --runs, --warmups, --output. Failure semantics are unchanged: rows
+# with n/a values do not fail the command; a run with no valid samples logs a
+# warning and writes an artifact whose series are marked invalid.
 bench_emit() {
     local tool=$1 ref=$2
+    shift 2
+    local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1} warmups=${BENCH_WARMUPS:-0} output=${BENCH_OUTPUT:-}
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --mode) shift; mode="${1:-$mode}" ;;
+            --runs) shift; runs="${1:-$runs}" ;;
+            --warmups) shift; warmups="${1:-$warmups}" ;;
+            --output) shift; output="${1:-}" ;;
+            *) die "unknown bench_emit option: $1" ;;
+        esac
+        shift
+    done
     ref=$(short_ref "$ref")
     printf 'benchmark: %s @ %s\n' "$tool" "$ref"
+    printf 'mode: %s (runs=%s warmups=%s)\n' "$mode" "$runs" "$warmups"
     printf 'host: %s\n' "$(bench_host_line)"
     printf 'date: %s\n\n' "$(date +%Y-%m-%d)"
     {
         printf 'model\tmetric\tvalue\n'
         printf '%s' "$BENCH_ROWS"
     } | column -t -s $'\t'
+    if [ -n "$BENCH_SAMPLES" ]; then
+        local artifact meta_json rc=0
+        if [ -n "$output" ]; then
+            artifact=$output
+        else
+            artifact=${BENCH_OUTPUT_DIR:-$VALIDATE_WORK/benchmarks}/${tool}-${ref}-${mode}-$(date +%Y-%m-%d).json
+        fi
+        mkdir -p "$(dirname "$artifact")"
+        meta_json=$(bench_meta_json "$tool" "$ref" "$mode" "$runs" "$warmups")
+        printf '%s' "$BENCH_SAMPLES" \
+            | python3 "$DIST_ROOT/scripts/benchmark.py" aggregate --meta "$meta_json" >"$artifact" || rc=$?
+        [ "$rc" -eq 0 ] || bench_warn "${tool}: no valid benchmark samples"
+        log "benchmark artifact: ${artifact}"
+        printf '\nmedian/p95\n'
+        bench_stats_table "$artifact"
+    fi
 }
 
 bench_preamble() {
@@ -820,7 +1059,8 @@ prepare_ggml_source() {
         fi
         rm -rf "${dest:?}"
         mkdir -p "$(dirname "$dest")"
-        rsync -a --exclude='.git' --exclude='.git/' "$GGML_SOURCE_DIR/" "$dest/"
+        # a local checkout's in-tree build dirs hold a CMakeCache tied to that checkout's path
+        rsync -a --exclude='.git' --exclude='.git/' --exclude='/build/' --exclude='/build-*/' "$GGML_SOURCE_DIR/" "$dest/"
         return 0
     fi
 
@@ -1250,6 +1490,7 @@ build_tool() {
     detail "build | cmake configure → ${build}"
     run_q cmake -S "$src" -B "$build" \
         -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN" \
         ${CMAKE_FLAGS[@]+"${CMAKE_FLAGS[@]}"} \
         ${ARCH_ARGS[@]+"${ARCH_ARGS[@]}"} \
         ${PREFIX_ARGS[@]+"${PREFIX_ARGS[@]}"} \

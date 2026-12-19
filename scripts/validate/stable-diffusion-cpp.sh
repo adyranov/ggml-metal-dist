@@ -66,9 +66,19 @@ parse_sd_sampling_s() {
     fi
 }
 
+# sd-cli at the pinned ref is a one-shot CLI with no warmup/repetition or
+# persistent-run flags, so warm steady-state repetition is not demonstrable.
+# Record the unsupported capability as n/a rows through the shared contract.
+bench_warm_unsupported() {
+    local name=$1
+    bench_warn "${name}: warm mode unsupported (sd-cli exposes no warmup/repetition or persistent-run flags); recording n/a"
+    bench_row "$name" "s/image" "n/a" "s" warm
+}
+
 bench_sd() {
     local repo_ref name family repo file_tpl steps cfg neg prompt width height min_bytes file diff_path extra out
-    local args=() start wall elapsed
+    local args=() start wall elapsed i
+    local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1}
     bench_reset
     bench_preamble "$TOOL" "$RUN_BUILD"
     [ -x "$SD_CLI" ] || die "sd-cli not found at $SD_CLI"
@@ -82,18 +92,17 @@ bench_sd() {
         detail "model | ${family}, ${file}, ${width}x${height}, steps=${steps}"
         if ! hf_fetch "$repo" "$file"; then
             bench_warn "${name}: diffusion download failed"
-            bench_row "$name" "s/image" "n/a"
+            bench_row "$name" "s/image" "n/a" "s" "$mode"
             continue
         fi
         diff_path=$HF_FILE
         detail "sd | fetch encoders (${family})"
         if ! extra=$(family_args "$name"); then
             bench_warn "${name}: encoder download failed"
-            bench_row "$name" "s/image" "n/a"
+            bench_row "$name" "s/image" "n/a" "s" "$mode"
             continue
         fi
         out="$OUT_DIR/$name-bench.png"
-        rm -f "$out"
         args=()
         if [ -z "$extra" ]; then
             args+=(--model "$diff_path")
@@ -105,21 +114,29 @@ bench_sd() {
         [ "$neg" = 1 ] && args+=( -n "$NEGATIVE" )
         args+=( --cfg-scale "$cfg" --steps "$steps" )
         args+=( --offload-to-cpu --diffusion-fa --vae-tiling --clip-on-cpu -t "$THREADS" --seed 42 -o "$out" -v )
-        detail "run | benchmark → ${out}"
-        start=$SECONDS
-        if ! run_capture "$SD_CLI" "${args[@]}" </dev/null; then
-            bench_warn "${name}: sd-cli benchmark run failed"
-            bench_row "$name" "s/image" "n/a"
+        if [ "$mode" = warm ]; then
+            bench_warm_unsupported "$name"
             continue
         fi
-        if ! assert_png "$out" "$width" "$height" "$min_bytes"; then
-            bench_warn "${name}: output image check failed"
-            bench_row "$name" "s/image" "n/a"
-            continue
-        fi
-        wall=$((SECONDS - start))
-        elapsed=$(parse_sd_sampling_s "$wall")
-        bench_row "$name" "s/image" "$elapsed"
+        for ((i = 1; i <= runs; i++)); do
+            rm -f "$out"
+            detail "run | benchmark (${i}/${runs}) → ${out}"
+            start=$(benchmark_now)
+            if ! run_capture "$SD_CLI" "${args[@]}" </dev/null; then
+                bench_warn "${name}: sd-cli benchmark run ${i} failed"
+                bench_row "$name" "s/image" "n/a" "s" cold
+                continue 2
+            fi
+            end=$(benchmark_now)
+            if ! assert_png "$out" "$width" "$height" "$min_bytes"; then
+                bench_warn "${name}: output image check failed (run ${i})"
+                bench_row "$name" "s/image" "n/a" "s" cold
+                continue 2
+            fi
+            wall=$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.3f", b - a }')
+            elapsed=$(parse_sd_sampling_s "$wall")
+            bench_row "$name" "s/image" "$elapsed" "s" cold
+        done
     done < <(manifest_models "$TOOL" "$MODEL_TIER")
 
     repo_ref=$(tool_source_ref "$TOOL" "$REF")

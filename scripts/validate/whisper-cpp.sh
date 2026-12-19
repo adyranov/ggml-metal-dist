@@ -45,17 +45,41 @@ run_cli() {
 }
 
 parse_whisper_bench() {
-    local ms
+    local name=$1 mode=$2 ms
     ms=$(printf '%s\n' "$RUN_OUTPUT" | awk '/encode time/ {
         for (i = 1; i <= NF; i++) {
             if ($i ~ /^[0-9]+(\.[0-9]+)?$/) { print $i; exit }
         }
     }')
-    bench_row "$1" "encode ms" "${ms:-n/a}"
+    bench_row "$name" "encode ms" "${ms:-n/a}" "ms" "$mode"
+}
+
+# whisper-bench at the pinned ref exposes no warmup/repetition or persistent-run
+# flags (-w selects the benchmark type) and yields one encode sample per process,
+# so warm steady-state repetition is not demonstrable. Record the unsupported
+# capability as n/a rows through the shared contract.
+bench_warm_unsupported() {
+    local name=$1
+    bench_warn "${name}: warm mode unsupported (whisper-bench exposes no warmup/repetition or persistent-run flags); recording n/a"
+    bench_row "$name" "encode ms" "n/a" "ms" warm
+}
+
+bench_whisper_cold() {
+    local name=$1 gguf=$2 runs=$3
+    local i
+    for ((i = 1; i <= runs; i++)); do
+        if ! run_capture "$WHISPER_BENCH" -m "$gguf" -t "$THREADS" -w 0 </dev/null; then
+            bench_warn "${name}: whisper-bench run ${i} failed"
+            bench_row "$name" "encode ms" "n/a" "ms" cold
+            return 0
+        fi
+        parse_whisper_bench "$name" cold
+    done
 }
 
 bench_whisper() {
     local repo_ref name id
+    local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1}
     bench_reset
     bench_preamble "$TOOL" "$RUN_BUILD"
     [ -x "$WHISPER_BENCH" ] || die "whisper-bench not found at $WHISPER_BENCH"
@@ -75,15 +99,15 @@ bench_whisper() {
         detail "model | ${id}"
         if ! resolve_whisper_model "$id"; then
             bench_warn "${name}: model download failed"
-            bench_row "$name" "encode ms" "n/a"
+            bench_row "$name" "encode ms" "n/a" "ms" "$mode"
             continue
         fi
-        if ! run_capture "$WHISPER_BENCH" -m "$GGUF_PATH" -t "$THREADS" -w 0 </dev/null; then
-            bench_warn "${name}: whisper-bench failed"
-            bench_row "$name" "encode ms" "n/a"
-            continue
+        if [ "$mode" = warm ]; then
+            bench_warm_unsupported "$name"
+        else
+            detail "bench | cold: fresh whisper-bench process per sample (runs=${runs})"
+            bench_whisper_cold "$name" "$GGUF_PATH" "$runs"
         fi
-        parse_whisper_bench "$name"
     done < <(manifest_models "$TOOL" "$MODEL_TIER")
 
     repo_ref=$(tool_source_ref "$TOOL" "$REF")

@@ -23,7 +23,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    timeout-minutes: ${{ matrix.type == 'unit' && 20 || matrix.type == 'performance' && 90 || 60 }}
+    timeout-minutes: ${{ matrix.type == 'performance' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(inputs.matrix) }}
@@ -41,7 +41,6 @@ jobs:
         uses: ./.github/actions/setup-build-env
         with:
           brew_deps: ${{ inputs.brew_deps }}
-          runs_on: ${{ matrix.runs-on }}
           tool: ${{ matrix.tool }}
           enable_ccache: ${{ matrix.type == 'unit' || matrix.type == 'build' }}
           cache_prefix: ""

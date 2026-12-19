@@ -8,12 +8,12 @@ Metal-enabled [llama.cpp](https://github.com/ggml-org/llama.cpp) built from the 
 `llama-quantize`, `llama-gguf-split`, `llama-mtmd-cli`, `llama-imatrix`,
 `llama-perplexity`, `llama-tokenize`, `llama-tts`, `llama-export-lora`,
 `llama-cvector-generator`, `llama-batched-bench`, `llama-fit-params`,
-`llama-results`, `llama-debug-template-parser`, `llama-template-analysis`
+`llama-results`, `ggml-metal-tuning`
 
 ## 🧱 Runtime dependencies
 
 - **Embedded**: patched ggml is statically linked into the shipped tools
-- **`openssl@3`**: HTTPS for `llama-server` (declared as `depends_on`, not bundled)
+- **No HTTPS**: built with `-DLLAMA_OPENSSL=OFF`, so `-hf` and `--model-url` downloads and HTTPS serving are unavailable; fetch models with `hf download` and pass `-m`
 
 ## 🧪 Validation
 

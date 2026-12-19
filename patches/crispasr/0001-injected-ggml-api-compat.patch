@@ -1,21 +1,44 @@
+diff --git a/src/cohere_v2.cpp b/src/cohere_v2.cpp
+index 30f1dac..0612da9 100644
+--- a/src/cohere_v2.cpp
++++ b/src/cohere_v2.cpp
+@@ -18,6 +18,7 @@
+ #include "core/fft.h"
+ #include "core/ffn.h"
+ #include "core/ggml_cpu_backend.h"
++#include "core/ggml_crisp_compat.h"
+ #include "core/gguf_loader.h"
+ #include "core/gpu_backend_pref.h"
+ #include "core/dither.h"
 diff --git a/src/core/fastconformer.h b/src/core/fastconformer.h
+index 64a263f..bc435be 100644
 --- a/src/core/fastconformer.h
 +++ b/src/core/fastconformer.h
-@@ -30,3 +30,4 @@
+@@ -28,6 +28,7 @@
+ #include "ggml-backend.h"
+ #include "ggml-cpu.h"
  #include "ggml.h"
 +#include "ggml_crisp_compat.h"
--
-+
+
  #include <cmath>
+ #include <cstddef>
 diff --git a/src/core/ggml_crisp_compat.h b/src/core/ggml_crisp_compat.h
 new file mode 100644
+index 0000000..f441f75
 --- /dev/null
 +++ b/src/core/ggml_crisp_compat.h
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,53 @@
 +// Compat shims for CrispASR ops absent from injected adyranov/ggml.
 +#pragma once
 +
 +#include "ggml.h"
++
++// CrispStrobe/ggml's weight-usage tensor flags. Only its Ascend NPU backend reads them, so on CPU and
++// Metal they carry CrispASR's own matmul-only tagging, in bits upstream ggml leaves unused.
++#ifndef GGML_TENSOR_FLAG_WEIGHT_MATMUL_ONLY
++#define GGML_TENSOR_FLAG_WEIGHT_MATMUL_ONLY 32
++#define GGML_TENSOR_FLAG_WEIGHT_GENERAL     64
++#endif
 +
 +#ifdef __cplusplus
 +extern "C" {
@@ -58,22 +81,39 @@ new file mode 100644
 +#ifdef __cplusplus
 +}
 +#endif
+diff --git a/src/core/gguf_loader.cpp b/src/core/gguf_loader.cpp
+index 07f631d..8653ab0 100644
+--- a/src/core/gguf_loader.cpp
++++ b/src/core/gguf_loader.cpp
+@@ -3,6 +3,7 @@
+
+ #include "gguf_loader.h"
+ #include "gguf_file.h"
++#include "ggml_crisp_compat.h"
+
+ #include "ggml-backend-impl.h"
+ #include "ggml-cpu.h"
 diff --git a/src/core/sanm.h b/src/core/sanm.h
+index e0fb0a0..2b4dd05 100755
 --- a/src/core/sanm.h
 +++ b/src/core/sanm.h
-@@ -48,3 +48,4 @@
+@@ -46,6 +46,7 @@
+ #pragma once
+
  #include "ggml.h"
 +#include "ggml_crisp_compat.h"
--
-+
+
  #include <cmath>
+ #include <cstddef>
 diff --git a/src/sidon.cpp b/src/sidon.cpp
+index c7bb311..135e125 100644
 --- a/src/sidon.cpp
 +++ b/src/sidon.cpp
-@@ -3,5 +3,6 @@
- #include "ggml-alloc.h"
+@@ -4,6 +4,7 @@
  #include "ggml-backend.h"
  #include "ggml-cpu.h"
  #include "ggml.h"
 +#include "core/ggml_crisp_compat.h"
  #include "gguf.h"
+
+ #include "core/quant_bcast.h"
