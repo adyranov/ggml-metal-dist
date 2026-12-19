@@ -25,7 +25,7 @@ App compatibility patches live under `patches/<app>/`. The patched ggml fork int
 
 ## 📥 Install (end users)
 
-Prebuilt, Metal-enabled binaries are published as [GitHub Release](https://github.com/adyranov/ggml-metal-dist/releases) assets after each release. Requires **macOS 15 (Sequoia) or newer**.
+Prebuilt, Metal-enabled binaries are published as [GitHub Release](https://github.com/adyranov/ggml-metal-dist/releases) assets after each release. Requires **macOS 26 (Tahoe) or newer**.
 
 ```sh
 brew tap adyranov/tap
@@ -59,7 +59,7 @@ All validation is best-effort and can't cover the full spectrum of Mac GPUs. Any
 | Build deps | `cmake` |
 | Running validation | Python 3, Hugging Face CLI — `pip install 'huggingface_hub[cli]'` |
 | Linting (dev) | [pre-commit](https://pre-commit.com/) — `pip install pre-commit` |
-| Runtime (any tool) | macOS 15 (Sequoia)+ |
+| Runtime (any tool) | macOS 26 (Tahoe)+ |
 
 Exact per-tool dependencies are declared in [`manifest.json`](manifest.json) and installed automatically in CI.
 

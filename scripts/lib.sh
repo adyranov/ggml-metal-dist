@@ -4,6 +4,8 @@ set -euo pipefail
 
 DIST_ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 MANIFEST=${MANIFEST:-$DIST_ROOT/manifest.json}
+# Minimum macOS for every binary; matches `depends_on macos:` in the Homebrew tap formulae.
+MACOS_MIN=26.0
 
 die() { printf 'FATAL: %s\n' "$*" >&2; exit 1; }
 # Diagnostics go to stderr so functions can return values via stdout cleanly.
@@ -1488,6 +1490,7 @@ build_tool() {
     detail "build | cmake configure → ${build}"
     run_q cmake -S "$src" -B "$build" \
         -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN" \
         ${CMAKE_FLAGS[@]+"${CMAKE_FLAGS[@]}"} \
         ${ARCH_ARGS[@]+"${ARCH_ARGS[@]}"} \
         ${PREFIX_ARGS[@]+"${PREFIX_ARGS[@]}"} \

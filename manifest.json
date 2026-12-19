@@ -3,11 +3,11 @@
     "architectures": [
       {
         "arch": "x86_64",
-        "runs_on": "macos-15-intel"
+        "runs_on": "macos-26-intel"
       },
       {
         "arch": "arm64",
-        "runs_on": "macos-15"
+        "runs_on": "macos-26"
       }
     ]
   },
