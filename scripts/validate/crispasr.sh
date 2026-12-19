@@ -81,9 +81,141 @@ run_crispasr() {
     harness_summary
 }
 
+# Enable each backend's verbose named-stage timing instrumentation (the
+# *_bench: lines). The CLI's -v flag only covers some backends, so set the
+# per-backend env vars explicitly; unset backends keep the legacy whisper
+# path, which always prints its own named timings.
+bench_crispasr_env() {
+    local backend=$1
+    case "$backend" in
+        parakeet) export CRISPASR_PARAKEET_BENCH=1 ;;
+        cohere) export CRISPASR_COHERE_BENCH=1 ;;
+        qwen3) export CRISPASR_QWEN3_ASR_BENCH=1 ;;
+        *) ;;
+    esac
+}
+
+# Parse native warm metrics from crispasr output. Emits
+# "METRIC<TAB>VALUE<TAB>UNIT" lines to stdout:
+#   realtime: "crispasr: transcribed 9.7s audio in 1.23s (7.9x realtime)"
+#   stages:   "whisper_print_timings:   encode time =  123.45 ms ..."
+#             "  parakeet_bench: mel                  123.45 ms"
+parse_crispasr_warm() {
+    printf '%s\n' "$RUN_OUTPUT" | awk '
+        /\([0-9]+(\.[0-9]+)?x realtime\)/ {
+            if (match($0, /\([0-9]+(\.[0-9]+)?x realtime\)/)) {
+                v = substr($0, RSTART + 1, RLENGTH - 2)
+                sub(/x realtime/, "", v)
+                print "realtime\t" v "\tx"
+            }
+        }
+        / ms([[:space:]]|$)/ && /_bench:|_timings:/ {
+            for (i = 2; i <= NF; i++) {
+                if ($i == "ms" && $(i - 1) ~ /^[0-9]+(\.[0-9]+)?$/) {
+                    val = $(i - 1)
+                    break
+                }
+            }
+            if (val == "") next
+            line = $0
+            sub(/^[[:space:]]*/, "", line)
+            label = substr(line, index(line, ":") + 1)
+            sub(/^[[:space:]]*/, "", label)
+            sub(/^=+[[:space:]]*/, "", label)
+            pos = index(label, " " val " ms")
+            if (pos > 0) label = substr(label, 1, pos - 1)
+            gsub(/[[:space:]]*=[[:space:]]*$/, "", label)
+            gsub(/[[:space:]]+$/, "", label)
+            print "stage:" label "\t" val "\tms"
+        }
+    '
+}
+
+# Record one model's benchmark observations. Warm mode parses the CLI's native
+# named-stage/realtime output (mode is passed explicitly so a cold run is never
+# labeled warm); cold mode times each fresh process with monotonic wall time.
+bench_crispasr_model() {
+    local name=$1 model=$2 backend=$3 mode runs warmups i
+    local args=(-m "$model" -f "$SAMPLE" -nt -t "$THREADS")
+    local start end elapsed metric value unit
+    [ -z "$backend" ] || args=(--backend "$backend" "${args[@]}")
+    case "$backend" in
+        cohere) args+=(-sl en) ;;
+        qwen3) args+=(-tp 0) ;;
+        *) ;;
+    esac
+    bench_crispasr_env "$backend"
+
+    mode=${BENCH_MODE:-cold}
+    runs=${BENCH_RUNS:-1}
+    warmups=${BENCH_WARMUPS:-0}
+    if [ "$mode" = warm ]; then
+        for ((i = 0; i < warmups; i++)); do
+            run_capture "$CRISPASR_CLI" "${args[@]}" </dev/null || true
+        done
+        for ((i = 0; i < runs; i++)); do
+            if ! run_capture "$CRISPASR_CLI" "${args[@]}" </dev/null; then
+                bench_warn "${name}: crispasr run failed"
+                bench_row "$name" "realtime" "n/a" x warm
+                continue
+            fi
+            while IFS=$'\t' read -r metric value unit; do
+                [ -n "$metric" ] || continue
+                bench_row "$name" "$metric" "$value" "$unit" warm
+            done < <(parse_crispasr_warm)
+        done
+    else
+        for ((i = 0; i < runs; i++)); do
+            start=$(benchmark_now)
+            if ! run_capture "$CRISPASR_CLI" "${args[@]}" </dev/null; then
+                bench_warn "${name}: crispasr run failed"
+                bench_row "$name" "wall" "n/a" s cold
+                continue
+            fi
+            end=$(benchmark_now)
+            elapsed=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.6f", e - s }')
+            bench_row "$name" "wall" "$elapsed" s cold
+        done
+    fi
+}
+
+bench_crispasr() {
+    local name repo file expected backend repo_ref
+    bench_reset
+    bench_preamble "$TOOL" "$RUN_BUILD"
+    if [ ! -x "$CRISPASR_CLI" ] && [ -x "$BUILD_DIR/bin/crispasr" ]; then
+        CRISPASR_CLI="$BUILD_DIR/bin/crispasr"
+    fi
+    [ -x "$CRISPASR_CLI" ] || die "crispasr not found at $CRISPASR_CLI"
+
+    if [ -n "${BIN_DIR:-}" ] && [ "${RUN_BUILD:-1}" = 0 ] && [ ! -f "${SRC_DIR:-}/samples/jfk.wav" ]; then
+        SRC_DIR=$(ensure_source_tree "$TOOL" "$REF")
+        export SRC_DIR
+    fi
+
+    SAMPLE=${SAMPLE:-$SRC_DIR/samples/jfk.wav}
+    detail "crispasr | sample ${SAMPLE}"
+    [ -f "$SAMPLE" ] || die "sample not found: $SAMPLE (set SAMPLE= or clone source)"
+
+    while IFS=$'\t' read -r name repo file expected backend; do
+        [ -n "$name" ] || continue
+        [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
+        phase "Bench: ${name}"
+        detail "model | ${repo}/${file}"
+        if ! hf_fetch "$repo" "$file"; then
+            bench_warn "${name}: model download failed"
+            bench_row "$name" "realtime" "n/a"
+            continue
+        fi
+        bench_crispasr_model "$name" "$HF_FILE" "$backend"
+    done < <(manifest_models "$TOOL" "$MODEL_TIER")
+
+    repo_ref=$(tool_source_ref "$TOOL" "$REF")
+    bench_emit "$TOOL" "$repo_ref"
+}
+
 if [ "$TEST_TYPE" = performance ]; then
-    detail "performance | skipped for ${TOOL} (no stable parser yet)"
-    exit 0
+    bench_crispasr "$@"
 elif [ "$TEST_TYPE" = integration ]; then
     run_crispasr "$@"
 elif [ "$TEST_TYPE" = build ]; then

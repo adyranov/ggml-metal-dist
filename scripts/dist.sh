@@ -489,6 +489,7 @@ cmd_verify_hf_cache() {
 cmd_validate() {
     local tool="" test_type=build model_tier=smoke bin_dir="" src_dir="" ref="" target_model=""
     local expected_ggml_head="" run_build=1 clean=0 all_mode=0
+    local bench_mode="" bench_runs="" bench_warmups="" bench_output=""
 
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -501,10 +502,14 @@ cmd_validate() {
             --model) shift; target_model="${1:-}" ;;
             --expected-ggml-head) shift; expected_ggml_head="${1:-}" ;;
             --no-build) run_build=0 ;;
+            --bench-mode) shift; bench_mode="${1:-}" ;;
+            --runs) shift; bench_runs="${1:-}" ;;
+            --warmups) shift; bench_warmups="${1:-}" ;;
+            --bench-output) shift; bench_output="${1:-}" ;;
             --clean) clean=1 ;;
             --verbose|-v) HARNESS_VERBOSE=1; export HARNESS_VERBOSE ;;
             -h|--help)
-                echo "Usage: dist.sh validate [tool|all] [--type TYPE] [--tier smoke|full] [--bin-dir DIR] [--src-dir DIR] [--ref SHA] [--model NAME] [--expected-ggml-head SHA] [--no-build] [--clean] [--verbose]"
+                echo "Usage: dist.sh validate [tool|all] [--type TYPE] [--tier smoke|full] [--bin-dir DIR] [--src-dir DIR] [--ref SHA] [--model NAME] [--expected-ggml-head SHA] [--bench-mode cold|warm] [--runs N] [--warmups N] [--bench-output PATH] [--no-build] [--clean] [--verbose]"
                 return 0
                 ;;
             -*)
@@ -525,6 +530,15 @@ cmd_validate() {
         smoke|full) ;;
         *) die "invalid --tier: ${model_tier} (expected smoke|full)" ;;
     esac
+    case "$bench_mode" in
+        "") ;;
+        cold|warm) ;;
+        *) die "invalid --bench-mode: ${bench_mode} (expected cold|warm)" ;;
+    esac
+    [ -z "$bench_runs" ] || [[ "$bench_runs" =~ ^[0-9]+$ ]] \
+        || die "invalid --runs: ${bench_runs} (expected a non-negative integer)"
+    [ -z "$bench_warmups" ] || [[ "$bench_warmups" =~ ^[0-9]+$ ]] \
+        || die "invalid --warmups: ${bench_warmups} (expected a non-negative integer)"
     if [ "$test_type" = integration ] || [ "$test_type" = performance ]; then
         run_build=0
     fi
@@ -551,6 +565,10 @@ cmd_validate() {
             local args=("$t" "--type" "$test_type" "--tier" "$model_tier")
             [ "$clean" = 0 ] || args+=(--clean)
             [ -z "$expected_ggml_head" ] || args+=(--expected-ggml-head "$expected_ggml_head")
+            [ -z "$bench_mode" ] || args+=(--bench-mode "$bench_mode")
+            [ -z "$bench_runs" ] || args+=(--runs "$bench_runs")
+            [ -z "$bench_warmups" ] || args+=(--warmups "$bench_warmups")
+            [ -z "$bench_output" ] || args+=(--bench-output "$bench_output")
             [ "$HARNESS_VERBOSE" = 0 ] || args+=(--verbose)
             HOST_INFO_SUPPRESS=1 "$DIST_ROOT/scripts/dist.sh" validate "${args[@]}" \
                 || failures+=("$t")
@@ -606,6 +624,10 @@ cmd_validate() {
     local validate_args=(--type "$test_type" --tier "$model_tier")
     [ -z "$target_model" ] || validate_args+=(--model "$target_model")
     [ -z "$ref" ] || validate_args+=(--ref "$ref")
+    [ -z "$bench_mode" ] || validate_args+=(--bench-mode "$bench_mode")
+    [ -z "$bench_runs" ] || validate_args+=(--runs "$bench_runs")
+    [ -z "$bench_warmups" ] || validate_args+=(--warmups "$bench_warmups")
+    [ -z "$bench_output" ] || validate_args+=(--bench-output "$bench_output")
     [ "$run_build" = 1 ] || validate_args+=(--no-build)
     "$script" "${validate_args[@]}"
 }

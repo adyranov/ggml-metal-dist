@@ -10,6 +10,7 @@ Central docs for the Metal-enabled ggml patch and the tools built from it. Agent
 | [llama-cpp.md](llama-cpp.md) | 🦙 llama-cpp build targets, validation, Homebrew install |
 | [whisper-cpp.md](whisper-cpp.md) | 🎤 whisper-cpp build targets and validation |
 | [stable-diffusion-cpp.md](stable-diffusion-cpp.md) | 🎨 stable-diffusion-cpp build targets and validation |
+| [benchmarking.md](benchmarking.md) | 📊 Unified local performance benchmarking |
 
 | [crispasr.md](crispasr.md) | 🎙️ CrispASR unified ASR CLI, validation, ggml injection |
 | [transcribe-cpp.md](transcribe-cpp.md) | 🎙️ transcribe.cpp multi-model ASR, validation, ggml injection |

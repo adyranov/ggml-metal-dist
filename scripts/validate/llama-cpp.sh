@@ -86,25 +86,136 @@ stage_model() {
     fi
 }
 
+# Extract the first numeric token ("123.45 ± 0.00" → "123.45"); empty when none.
+first_number() {
+    printf '%s\n' "$1" | awk '
+        {
+            for (i = 1; i <= NF; i++) {
+                if ($i ~ /^[0-9]+(\.[0-9]+)?$/) { print $i; exit }
+            }
+        }
+    '
+}
+
+# Column-agnostic llama-bench md parse: find the pp512/tg128 cell and read the
+# following t/s cell (upstream column layout changed across refs, e.g. b10331
+# adds a "threads" column). A missing or non-numeric t/s cell yields n/a.
 parse_llama_bench_md() {
-    local pp512="" tg128=""
-    while IFS='|' read -r _ _ _ _ _ test val _; do
-        test=${test#"${test%%[![:space:]]*}"}
-        test=${test%"${test##*[![:space:]]}"}
-        val=${val#"${val%%[![:space:]]*}"}
-        val=${val%"${val##*[![:space:]]}"}
-        # shellcheck disable=SC2249
-        case "$test" in
-            pp512) pp512=$val ;;
-            tg128) tg128=$val ;;
-        esac
+    local label=$1 mode=$2 pp512="" tg128="" field value
+    local -a cells=()
+    while IFS='|' read -r -a cells; do
+        local i
+        for ((i = 0; i < ${#cells[@]} - 1; i++)); do
+            field=${cells[$i]}
+            field=${field#"${field%%[![:space:]]*}"}
+            field=${field%"${field##*[![:space:]]}"}
+            # shellcheck disable=SC2249
+            case "$field" in
+                pp512)
+                    value=${cells[$((i + 1))]}
+                    value=${value#"${value%%[![:space:]]*}"}
+                    value=${value%"${value##*[![:space:]]}"}
+                    pp512=$(first_number "$value")
+                    ;;
+                tg128)
+                    value=${cells[$((i + 1))]}
+                    value=${value#"${value%%[![:space:]]*}"}
+                    value=${value%"${value##*[![:space:]]}"}
+                    tg128=$(first_number "$value")
+                    ;;
+            esac
+        done
     done <<< "$RUN_OUTPUT"
-    bench_row "$1" "pp512 t/s" "${pp512:-n/a}"
-    bench_row "$1" "tg128 t/s" "${tg128:-n/a}"
+    bench_row "$label" "pp512 t/s" "${pp512:-n/a}" "t/s" "$mode"
+    bench_row "$label" "tg128 t/s" "${tg128:-n/a}" "t/s" "$mode"
+}
+
+# Extract per-repetition t/s samples from llama-bench -o json output; emits
+# "<metric>\t<value>" lines on stdout and exits 1 when no JSON array parses.
+parse_llama_bench_json() {
+    local json_file
+    json_file=$(_mktmp)
+    printf '%s' "$RUN_OUTPUT" >"$json_file"
+    python3 - "$json_file" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    out = f.read()
+start = -1
+while True:
+    start = out.find("[", start + 1)
+    if start < 0:
+        raise SystemExit(1)
+    end = out.rfind("]")
+    if end < start:
+        continue
+    try:
+        tests = json.loads(out[start : end + 1])
+    except json.JSONDecodeError:
+        continue
+    if isinstance(tests, list):
+        break
+for t in tests:
+    if t.get("n_prompt") == 512 and t.get("n_gen") == 0:
+        metric = "pp512 t/s"
+    elif t.get("n_prompt") == 0 and t.get("n_gen") == 128:
+        metric = "tg128 t/s"
+    else:
+        continue
+    for value in t.get("samples_ts", []):
+        print(f"{metric}\t{value}")
+PY
+}
+
+# Cold: each sample is a fresh llama-bench process (single rep, warmup disabled).
+bench_llama_cold() {
+    local label=$1 gguf=$2 runs=$3
+    local i
+    for ((i = 1; i <= runs; i++)); do
+        if ! run_capture "$LLAMA_BENCH" -m "$gguf" -ngl "$NGL" -fa "$FA" \
+            -p 512 -n 128 -r 1 --no-warmup -o md </dev/null; then
+            bench_warn "${label}: llama-bench cold run ${i} failed"
+            bench_row "$label" "pp512 t/s" "n/a" "t/s" cold
+            bench_row "$label" "tg128 t/s" "n/a" "t/s" cold
+            return 0
+        fi
+        parse_llama_bench_md "$label" cold
+    done
+}
+
+# Warm: one llama-bench process, model loaded once, `runs` native in-process
+# repetitions after the native warmup run; per-rep samples come from JSON.
+bench_llama_warm() {
+    local label=$1 gguf=$2 runs=$3 warmups=$4
+    local -a warmup_args=()
+    local parsed rc=0 metric value
+    [ "$runs" -gt 0 ] || return 0
+    # llama-bench b10331 warms up by default (one run per test); map warmups=0
+    # to --no-warmup and any positive count to the native warmup.
+    [ "$warmups" -gt 0 ] || warmup_args=(--no-warmup)
+    if ! run_capture "$LLAMA_BENCH" -m "$gguf" -ngl "$NGL" -fa "$FA" \
+        -p 512 -n 128 -r "$runs" ${warmup_args[@]+"${warmup_args[@]}"} -o json </dev/null; then
+        bench_warn "${label}: llama-bench warm run failed"
+        bench_row "$label" "pp512 t/s" "n/a" "t/s" warm
+        bench_row "$label" "tg128 t/s" "n/a" "t/s" warm
+        return 0
+    fi
+    parsed=$(parse_llama_bench_json) || rc=$?
+    if [ "$rc" -ne 0 ] || [ -z "$parsed" ]; then
+        bench_warn "${label}: llama-bench warm output unparsable or empty"
+        bench_row "$label" "pp512 t/s" "n/a" "t/s" warm
+        bench_row "$label" "tg128 t/s" "n/a" "t/s" warm
+        return 0
+    fi
+    while IFS=$'\t' read -r metric value; do
+        bench_row "$label" "$metric" "$value" "t/s" warm
+    done <<< "$parsed"
 }
 
 bench_llama() {
-    local repo_ref label repo pat kind samplers
+    local repo_ref label repo pat samplers ctx np prompt expect
+    local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1} warmups=${BENCH_WARMUPS:-0}
     bench_reset
     bench_preamble "$TOOL" "$RUN_BUILD"
     [ -x "$LLAMA_BENCH" ] || die "llama-bench not found at $LLAMA_BENCH"
@@ -116,18 +227,17 @@ bench_llama() {
         detail "model | ${repo}"
         if ! resolve_hf_gguf "$repo" "$pat"; then
             bench_warn "${label}: model download failed"
-            bench_row "$label" "pp512 t/s" "n/a"
-            bench_row "$label" "tg128 t/s" "n/a"
+            bench_row "$label" "pp512 t/s" "n/a" "t/s" "$mode"
+            bench_row "$label" "tg128 t/s" "n/a" "t/s" "$mode"
             continue
         fi
-        if ! run_capture "$LLAMA_BENCH" -m "$GGUF_PATH" -ngl "$NGL" -fa "$FA" \
-            -p 512 -n 128 -r 1 -o md </dev/null; then
-            bench_warn "${label}: llama-bench failed"
-            bench_row "$label" "pp512 t/s" "n/a"
-            bench_row "$label" "tg128 t/s" "n/a"
-            continue
+        if [ "$mode" = warm ]; then
+            detail "bench | warm: llama-bench in-process repetitions (runs=${runs}, warmups=${warmups})"
+            bench_llama_warm "$label" "$GGUF_PATH" "$runs" "$warmups"
+        else
+            detail "bench | cold: fresh llama-bench process per sample (runs=${runs})"
+            bench_llama_cold "$label" "$GGUF_PATH" "$runs"
         fi
-        parse_llama_bench_md "$label"
     done < <(manifest_models "$TOOL" "$MODEL_TIER")
 
     repo_ref=$(tool_source_ref "$TOOL" "$REF")
