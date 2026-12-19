@@ -8,7 +8,7 @@ Central docs for the Metal-enabled ggml patch and the tools built from it. Agent
 | --- | --- |
 | [ggml-metal-patch.md](ggml-metal-patch.md) | 🧩 The ggml Metal patch: changes, env knobs, upstream tracking |
 | [llama-cpp.md](llama-cpp.md) | 🦙 llama-cpp build targets, validation, Homebrew install |
-| [whisper-cpp.md](whisper-cpp.md) | 🎤 whisper-cpp build targets, SDL2 dependency, validation |
+| [whisper-cpp.md](whisper-cpp.md) | 🎤 whisper-cpp build targets and validation |
 | [stable-diffusion-cpp.md](stable-diffusion-cpp.md) | 🎨 stable-diffusion-cpp build targets and validation |
 
 | [crispasr.md](crispasr.md) | 🎙️ CrispASR unified ASR CLI, validation, ggml injection |

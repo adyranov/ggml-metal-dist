@@ -100,7 +100,7 @@
         "-DGGML_METAL_EMBED_LIBRARY=ON",
         "-DBUILD_SHARED_LIBS=OFF",
         "-DLLAMA_USE_SYSTEM_GGML=OFF",
-        "-DLLAMA_OPENSSL=ON",
+        "-DLLAMA_OPENSSL=OFF",
         "-DLLAMA_BUILD_TESTS=OFF",
         "-DLLAMA_TESTS_INSTALL=OFF",
         "-DLLAMA_BUILD_EXAMPLES=OFF",
@@ -133,9 +133,7 @@
         "llama-results",
         "ggml-metal-tuning"
       ],
-      "depends_on": [
-        "openssl@3"
-      ],
+      "depends_on": [],
       "models": {
         "smoke": [
           {
@@ -199,7 +197,7 @@
         "-DGGML_METAL_EMBED_LIBRARY=ON",
         "-DBUILD_SHARED_LIBS=OFF",
         "-DWHISPER_USE_SYSTEM_GGML=OFF",
-        "-DWHISPER_SDL2=ON",
+        "-DWHISPER_SDL2=OFF",
         "-DWHISPER_BUILD_EXAMPLES=ON",
         "-DWHISPER_BUILD_TESTS=OFF"
       ],
@@ -210,18 +208,12 @@
         "whisper-cli",
         "whisper-bench",
         "whisper-server",
-        "whisper-command",
-        "whisper-stream",
-        "whisper-talk-llama",
-        "whisper-lsp",
         "whisper-vad-speech-segments",
         "whisper-quantize",
         "parakeet-cli",
         "parakeet-quantize"
       ],
-      "depends_on": [
-        "sdl2"
-      ],
+      "depends_on": [],
       "models": {
         "smoke": [
           {

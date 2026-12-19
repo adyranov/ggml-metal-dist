@@ -30,7 +30,7 @@ Prebuilt, Metal-enabled binaries are published as [GitHub Release](https://githu
 ```sh
 brew tap adyranov/tap
 brew install adyranov/tap/llama-cpp              # llama.cpp
-brew install adyranov/tap/whisper-cpp            # whisper.cpp (needs sdl2)
+brew install adyranov/tap/whisper-cpp            # whisper.cpp
 brew install adyranov/tap/stable-diffusion-cpp   # stable-diffusion.cpp
 brew install adyranov/tap/crispasr               # CrispASR
 brew install adyranov/tap/transcribe-cpp         # transcribe.cpp (multi-model ASR)
@@ -56,7 +56,7 @@ All validation is best-effort and can't cover the full spectrum of Mac GPUs. Any
 | Need it for | Install |
 | --- | --- |
 | Compiling (all tools) | Xcode Command Line Tools (`xcode-select --install`), CMake, Git |
-| Build/runtime deps | [Homebrew](https://brew.sh) — `cmake`, `openssl@3` (llama), `sdl2` (whisper) |
+| Build deps | `cmake` |
 | Running validation | Python 3, Hugging Face CLI — `pip install 'huggingface_hub[cli]'` |
 | Linting (dev) | [pre-commit](https://pre-commit.com/) — `pip install pre-commit` |
 | Runtime (any tool) | macOS 15 (Sequoia)+ |
