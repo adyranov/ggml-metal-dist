@@ -138,7 +138,7 @@ jobs:
           import json, os
           m = json.loads(os.environ['CI_MATRIX'])
           tool, arch = os.environ['TOOL'], os.environ['ARCH']
-          print('true' if any(r.get('tool')==tool and r.get('arch')==arch and r.get('type')!='unit' for r in m.get('include', [])) else 'false')
+          print('true' if any(r.get('tool')==tool and r.get('arch')==arch and r.get('type')!='compile' for r in m.get('include', [])) else 'false')
           ")
           if [ "$IS_TESTABLE" = "true" ]; then
             HF_HOME=${GITHUB_WORKSPACE}/.hf-cache HF_HUB_CACHE=${GITHUB_WORKSPACE}/.hf-cache/hub HUGGINGFACE_HUB_CACHE=${GITHUB_WORKSPACE}/.hf-cache/hub \

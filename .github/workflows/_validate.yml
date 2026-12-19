@@ -43,12 +43,12 @@ jobs:
         with:
           brew_deps: ${{ inputs.brew_deps }}
           tool: ${{ matrix.tool }}
-          enable_ccache: ${{ matrix.type == 'unit' || matrix.type == 'build' }}
+          enable_ccache: ${{ matrix.type == 'compile' || matrix.type == 'run' }}
           cache_prefix: ""
       - name: Setup mise
         uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
       - name: Restore Hugging Face models cache
-        if: matrix.type != 'unit'
+        if: matrix.type != 'compile'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .hf-cache/hub
@@ -57,7 +57,7 @@ jobs:
             ${{ env.HF_CACHE_KEY_PREFIX }}-
           enableCrossOsArchive: true
       - name: Verify Hugging Face models cache
-        if: matrix.type != 'unit'
+        if: matrix.type != 'compile'
         env:
           TIER: ${{ inputs.tier }}
           TOOL: ${{ matrix.tool }}
@@ -78,13 +78,13 @@ jobs:
           ccache --show-stats || true
       # Keep only what this build used, so the saved cache stays one build's size.
       - name: Evict unused ccache entries
-        if: (matrix.type == 'unit' || matrix.type == 'build') && always() && steps.setup_build_env.outputs.ccache_hit != 'true'
+        if: (matrix.type == 'compile' || matrix.type == 'run') && always() && steps.setup_build_env.outputs.ccache_hit != 'true'
         continue-on-error: true
         env:
           RUN_START: ${{ steps.setup_build_env.outputs.ccache_run_start }}
         run: ccache --evict-older-than "$(( $(date +%s) - RUN_START ))s"
       - name: Save ccache
-        if: (matrix.type == 'unit' || matrix.type == 'build') && always() && steps.setup_build_env.outputs.ccache_hit != 'true'
+        if: (matrix.type == 'compile' || matrix.type == 'run') && always() && steps.setup_build_env.outputs.ccache_hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

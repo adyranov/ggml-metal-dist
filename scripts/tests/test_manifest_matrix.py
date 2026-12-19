@@ -49,15 +49,15 @@ class ManifestMatrixTests(unittest.TestCase):
 
     def test_build_rows_carry_the_prefetch_models_hash(self) -> None:
         hashes = self._hashes()
-        for row in self._matrix("build"):
+        for row in self._matrix("run"):
             if row["tool"] in hashes:
                 self.assertEqual(row["models_hash"], hashes[row["tool"]])
 
-    def test_tools_and_unit_arch_scope_the_build_matrix(self) -> None:
-        rows = self._matrix("build", "--tools", "ggml,llama-cpp", "--unit-arch", "x86_64")
+    def test_tools_and_compile_arch_scope_the_build_matrix(self) -> None:
+        rows = self._matrix("run", "--tools", "ggml,llama-cpp", "--compile-arch", "x86_64")
         self.assertEqual({row["tool"] for row in rows}, {"ggml", "llama-cpp"})
-        self.assertEqual({row["type"] for row in rows if row["arch"] == "x86_64"}, {"unit"})
-        self.assertEqual({row["type"] for row in rows if row["arch"] == "arm64"}, {"build"})
+        self.assertEqual({row["type"] for row in rows if row["arch"] == "x86_64"}, {"compile"})
+        self.assertEqual({row["type"] for row in rows if row["arch"] == "arm64"}, {"run"})
 
     def test_unknown_canary_tool_is_rejected(self) -> None:
         self.data["ci"]["canary_tools"] = ["no-such-tool"]

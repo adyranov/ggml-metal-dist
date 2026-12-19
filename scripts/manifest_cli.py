@@ -4,7 +4,7 @@
 Usage:
     manifest_cli.py matrix <pipeline> [--affected --base-ref REF]  # JSON matrix
                     [--tools A,B]       # keep only these tools
-                    [--unit-arch ARCH]  # compile-only (unit) rows for ARCH
+                    [--compile-arch ARCH]  # compile-only rows for ARCH
     manifest_cli.py repos                   # newline-separated repo keys
     manifest_cli.py tools                   # newline-separated tool keys
     manifest_cli.py brew-deps <pipeline>    # brew packages for a pipeline
@@ -53,7 +53,7 @@ _REQUIRED_APP_REPO_KEYS = ("upstream_url", "upstream_ref")
 _REQUIRED_TOOL_KEYS = ("repo", "pipelines")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _DIGEST_REQUIRED_TOOLS = {"transcribe-cpp"}
-KNOWN_PIPELINES = ("unit", "prefetch", "build", "integration", "performance", "release")
+KNOWN_PIPELINES = ("compile", "prefetch", "run", "integration", "performance", "release")
 
 
 def _validate_manifest(
@@ -213,7 +213,7 @@ def _arch_tool_include(data: dict, tools: list[str], respect_exclusions: bool = 
                 "runs-on": a["runs_on"],
                 "models_hash": models_hash(data, t),
             }
-            row["type"] = "unit" if respect_exclusions and arch in exclude_test else "build"
+            row["type"] = "compile" if respect_exclusions and arch in exclude_test else "run"
             include.append(row)
     return include
 
@@ -517,14 +517,14 @@ def main() -> None:
         if len(argv) < 2:
             sys.exit(
                 "usage: manifest_cli.py matrix "
-                "<unit|build|integration|performance|release|prefetch> [--affected --base-ref REF] "
-                "[--tools A,B] [--unit-arch ARCH]"
+                "<compile|run|integration|performance|release|prefetch> "
+                "[--affected --base-ref REF] [--tools A,B] [--compile-arch ARCH]"
             )
         pipeline = argv[1]
         affected = "--affected" in argv[2:]
         base_ref = _flag_value(argv, "--base-ref")
         only_tools = _flag_value(argv, "--tools")
-        unit_arch = _flag_value(argv, "--unit-arch")
+        compile_arch = _flag_value(argv, "--compile-arch")
         if affected:
             if not base_ref:
                 sys.exit("--affected requires --base-ref REF")
@@ -532,23 +532,23 @@ def main() -> None:
             if pipeline == "release":
                 obj = matrix_release_for_tools(data, tools)
             elif pipeline == "prefetch":
-                obj = matrix_prefetch_for_tools(data, tools, "build")
+                obj = matrix_prefetch_for_tools(data, tools, "run")
             else:
                 obj = matrix_arch_tool_for_tools(data, tools, pipeline)
         else:
             if pipeline == "release":
                 obj = matrix_release(data)
             elif pipeline == "prefetch":
-                obj = matrix_prefetch(data, "build")
+                obj = matrix_prefetch(data, "run")
             else:
                 obj = matrix_arch_tool(data, pipeline)
         if only_tools:
             keep = set(only_tools.split(","))
             obj["include"] = [row for row in obj["include"] if row["tool"] in keep]
-        if unit_arch:
+        if compile_arch:
             for row in obj["include"]:
-                if row.get("arch") == unit_arch:
-                    row["type"] = "unit"
+                if row.get("arch") == compile_arch:
+                    row["type"] = "compile"
         print(json.dumps(obj, separators=(",", ":")))
 
     elif cmd == "repos":

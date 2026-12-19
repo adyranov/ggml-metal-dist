@@ -17,8 +17,8 @@ usage() {
             cat << EOF
 Usage: fork.sh $1 [--fork DIR] [--tools a,b] [--dry-run]
 
-Run 'dist.sh validate <tool> --type build --tier $1' against the fork for every
-manifest tool with a build pipeline. Builds stay incremental (no --clean), a
+Run 'dist.sh validate <tool> --type run --tier $1' against the fork for every
+manifest tool with a run pipeline. Builds stay incremental (no --clean), a
 failing tool does not stop the run, and the exit status is nonzero if any failed.
 
     --fork DIR    ggml fork checkout (default: ../ggml next to this repo)
@@ -225,7 +225,7 @@ cmd_tier() {
     while IFS= read -r t; do
         pipelines=$(manifest_tool_field "$t" pipelines)
         case " $pipelines " in
-            *" build "*) ;;
+            *" run "*) ;;
             *) continue ;;
         esac
         if [ -n "$TOOLS" ]; then
@@ -236,13 +236,13 @@ cmd_tier() {
         fi
         selected+=("$t")
     done < <(manifest_tools)
-    [ ${#selected[@]} -gt 0 ] || die "no tools with a build pipeline selected"
+    [ ${#selected[@]} -gt 0 ] || die "no tools with a run pipeline selected"
     rev=$(fork_head)
 
     if [ "$DRY_RUN" = 1 ]; then
         printf 'fork:  %s @ %s\ntier:  %s\n' "$FORK" "$rev" "$tier"
         for t in "${selected[@]}"; do
-            printf 'GGML_SOURCE_DIR=%s ./scripts/dist.sh validate %s --type build --tier %s\n' "$FORK" "$t" "$tier"
+            printf 'GGML_SOURCE_DIR=%s ./scripts/dist.sh validate %s --type run --tier %s\n' "$FORK" "$t" "$tier"
         done
         return 0
     fi
@@ -260,7 +260,7 @@ cmd_tier() {
         phase "fork ${tier}: ${t}"
         start=$(date +%s)
         rc=0
-        "$DIST" validate "$t" --type build --tier "$tier" 2>&1 | tee "$LOGS/${t}.log" >&2 || rc=$?
+        "$DIST" validate "$t" --type run --tier "$tier" 2>&1 | tee "$LOGS/${t}.log" >&2 || rc=$?
         secs=$(($(date +%s) - start))
         if [ "$rc" -eq 0 ]; then
             printf '%-26s %-6s %8s\n' "$t" PASS "$secs" >> "$RUN_DIR/summary.txt"
@@ -350,7 +350,7 @@ build_ops() {
 build_llama() {
     local dir=$1
     run_logged "$LOGS/build-$(basename "$dir").log" env GGML_SOURCE_DIR="$dir/src" VALIDATE_WORK="$dir/validate" \
-        "$DIST" validate llama-cpp --type unit
+        "$DIST" validate llama-cpp --type compile
 }
 
 # Record one measured step: TSV rows on stdin become results.jsonl lines.
@@ -439,7 +439,7 @@ ab_plan() {
             printf '\n'
         done
     else
-        printf 'build:   VALIDATE_WORK=<dir>/validate GGML_SOURCE_DIR=<dir>/src dist.sh validate llama-cpp --type unit\n'
+        printf 'build:   VALIDATE_WORK=<dir>/validate GGML_SOURCE_DIR=<dir>/src dist.sh validate llama-cpp --type compile\n'
         for m in ${MODELS//,/ }; do
             row=$(manifest_models llama-cpp full | awk -F'\t' -v n="$m" '$1 == n { print $2 " " $3; exit }')
             printf 'run:     llama-bench -m %s (%s) -ngl 999 -fa %s -p 512 -n 128 -r %s -o json\n' "$m" "$row" "$FA" "$REPS"

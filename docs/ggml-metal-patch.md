@@ -35,7 +35,7 @@ Op-level checks run via validation scripts:
 
 ```sh
 ./scripts/dist.sh validate ggml           # smoke (default): MUL_MAT + FLASH_ATTN_EXT
-./scripts/dist.sh validate ggml --type build --tier smoke  # CI build-smoke alias
+./scripts/dist.sh validate ggml --type run --tier smoke  # CI alias of the ggml run
 ./scripts/dist.sh validate ggml --full    # full test-backend-ops MTL0 suite
 ```
 

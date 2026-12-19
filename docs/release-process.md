@@ -92,20 +92,20 @@ To add a tool, edit the manifest only — workflows pick it up via [`scripts/man
 1. Add a `repos.<key>` entry (`upstream_url`, `upstream_ref`, and `ggml_path` only if the app does not use `ggml/`; only `ggml` has `url` and `branch`).
 2. Add a `tools.<name>` entry with build/cmake settings and a `pipelines` list:
 
-    - `unit` — unit-level smoke tests
-    - `build` — build-smoke validation and prebuilt release tarballs (GH-hosted CI)
+    - `compile` — compile-only validation
+    - `run` — compile plus model smoke validation in GH-hosted CI
     - `release` — included in GitHub Release artifacts
     - `integration` — integration tests with models
     - `performance` — benchmark runs
 3. Add `tools.<name>.models.smoke` and `models.full` arrays if the tool runs model validation (see existing tools for field shapes).
 4. Add `scripts/validate/<tool>.sh` (filename must match the tool key).
 
-Example — a tool that only gets unit smoke-tested:
+Example — a tool that is only compile-validated:
 
 ```json
 "my-tool": {
   "repo": "my-tool",
-  "pipelines": ["unit"],
+  "pipelines": ["compile"],
   ...
 }
 ```

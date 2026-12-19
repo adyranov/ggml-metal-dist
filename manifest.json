@@ -71,8 +71,8 @@
     "ggml": {
       "repo": "ggml",
       "pipelines": [
-        "unit",
-        "build",
+        "compile",
+        "run",
         "performance"
       ],
       "cmake_flags": [
@@ -92,9 +92,9 @@
     "llama-cpp": {
       "repo": "llama-cpp",
       "pipelines": [
-        "unit",
+        "compile",
         "prefetch",
-        "build",
+        "run",
         "integration",
         "performance",
         "release"
@@ -189,9 +189,9 @@
     "whisper-cpp": {
       "repo": "whisper-cpp",
       "pipelines": [
-        "unit",
+        "compile",
         "prefetch",
-        "build",
+        "run",
         "integration",
         "performance",
         "release"
@@ -239,9 +239,9 @@
     "stable-diffusion-cpp": {
       "repo": "stable-diffusion-cpp",
       "pipelines": [
-        "unit",
+        "compile",
         "prefetch",
-        "build",
+        "run",
         "integration",
         "performance",
         "release"
@@ -342,9 +342,9 @@
     "crispasr": {
       "repo": "crispasr",
       "pipelines": [
-        "unit",
+        "compile",
         "prefetch",
-        "build",
+        "run",
         "integration",
         "performance",
         "release"
@@ -425,9 +425,9 @@
         "x86_64"
       ],
       "pipelines": [
-        "unit",
+        "compile",
         "prefetch",
-        "build",
+        "run",
         "integration",
         "performance",
         "release"
@@ -506,9 +506,9 @@
     "acestep-cpp": {
       "repo": "acestep-cpp",
       "pipelines": [
-        "unit",
+        "compile",
         "prefetch",
-        "build",
+        "run",
         "integration",
         "performance",
         "release"
@@ -574,9 +574,9 @@
     "omnivoice-cpp": {
       "repo": "omnivoice-cpp",
       "pipelines": [
-        "unit",
+        "compile",
         "prefetch",
-        "build",
+        "run",
         "integration",
         "performance",
         "release"
