@@ -44,18 +44,16 @@ runs:
         HOMEBREW_NO_INSTALL_CLEANUP: "1"
         HOMEBREW_NO_ENV_HINTS: "1"
         HOMEBREW_REQUIRE_TAP_TRUST: "1"
-      run: |
+      # PATH gets a fixed directory under RUNNER_TEMP holding the checksum-verified ccache release.
+      run: | # zizmor: ignore[github-env]
         # Homebrew has no Intel bottles (Tier 3) and builds ccache from source; use the official universal binary.
         if ! command -v ccache >/dev/null; then
           curl -fsSL -o "$RUNNER_TEMP/ccache.tar.gz" \
             "https://github.com/ccache/ccache/releases/download/v${CCACHE_VERSION}/ccache-${CCACHE_VERSION}-darwin.tar.gz"
           echo "${CCACHE_SHA256}  $RUNNER_TEMP/ccache.tar.gz" | shasum -a 256 -c -
-          mkdir -p "$RUNNER_TEMP/ccache"
-          tar xzf "$RUNNER_TEMP/ccache.tar.gz" -C "$RUNNER_TEMP/ccache"
-          ccache_bin=$(find "$RUNNER_TEMP/ccache" -type f -name ccache -perm -u+x | head -n 1)
-          [ -n "$ccache_bin" ] || { echo "ccache binary not found in release tarball" >&2; exit 1; }
-          "$ccache_bin" --version | head -n 1
-          dirname "$ccache_bin" >> "$GITHUB_PATH"
+          tar xzf "$RUNNER_TEMP/ccache.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/ccache-${CCACHE_VERSION}-darwin/ccache" --version | head -n 1
+          echo "$RUNNER_TEMP/ccache-${CCACHE_VERSION}-darwin" >> "$GITHUB_PATH"
         fi
         # Tools the runner image already provides (cmake) are used as-is; brew installs only the rest.
         pkgs_to_install=""

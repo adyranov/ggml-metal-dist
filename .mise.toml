@@ -3,12 +3,16 @@ experimental = true
 
 [tools]
 "aqua:astral-sh/uv" = "latest"
-pre-commit = "latest"
+prek = "latest"
 python = "3.14"
+
+[tasks.setup]
+description = "Install repo tools and Git hooks (prek)"
+run = "mise install && prek install --prepare-hooks"
 
 [tasks.lint]
 description = "Run the full pre-commit hook suite"
-run = "pre-commit run --all-files"
+run = "prek run --all-files"
 
 [tasks.validate]
 description = "Run smoke validation for all manifest tools"

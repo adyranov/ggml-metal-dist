@@ -58,7 +58,7 @@ All validation is best-effort and can't cover the full spectrum of Mac GPUs. Any
 | Compiling (all tools) | Xcode Command Line Tools (`xcode-select --install`), CMake, Git |
 | Build deps | `cmake` |
 | Running validation | Python 3, Hugging Face CLI — `pip install 'huggingface_hub[cli]'` |
-| Linting (dev) | [pre-commit](https://pre-commit.com/) — `pip install pre-commit` |
+| Linting (dev) | [mise](https://mise.jdx.dev/) — installs [prek](https://github.com/j178/prek) |
 | Runtime (any tool) | macOS 26 (Tahoe)+ |
 
 Exact per-tool dependencies are declared in [`manifest.json`](manifest.json) and installed automatically in CI.
@@ -84,15 +84,14 @@ Releases use CalVer: **`vYY.M.BUILD`** (e.g. `v26.6.0`). Version numbers come fr
 
 ## 🧑‍💻 Developer setup
 
-Install [pre-commit](https://pre-commit.com/) to run the same linters locally as CI:
+Run the same linters locally as CI with [prek](https://github.com/j178/prek), installed by mise:
 
 ```sh
-pip install pre-commit
-pre-commit install
-pre-commit run --all-files   # optional: run all hooks once
+mise run setup   # install tools and the pre-commit and commit-msg hooks
+mise run lint    # optional: run all hooks once
 ```
 
-Hooks cover shellcheck, shfmt, ruff, yamlfmt, yamllint, actionlint, gitleaks, typos, editorconfig-checker, and markdownlint.
+Hooks cover shellcheck, shfmt, ruff, yamlfmt, yamllint, actionlint, zizmor, gitleaks, typos, editorconfig-checker, and markdownlint; commit messages must be conventional and carry no AI attribution.
 [Renovate](https://docs.renovatebot.com/) bumps pre-commit hooks and GitHub Actions in grouped monthly PRs (see [`.github/renovate.json5`](.github/renovate.json5)).
 
 ## 📚 Documentation
