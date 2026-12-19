@@ -107,7 +107,6 @@ jobs:
         uses: ./.github/actions/setup-build-env
         with:
           brew_deps: ${{ needs.plan.outputs.release_brew_deps }}
-          runs_on: ${{ matrix.runs-on }}
           tool: ${{ matrix.tool }}
           enable_ccache: "true"
           cache_prefix: ""
