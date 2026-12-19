@@ -33,10 +33,10 @@ run_ggml() {
         phase "Op checks (smoke)"
         for op in MUL_MAT FLASH_ATTN_EXT; do
             describe_test "Metal op ${op} vs CPU reference" "test-backend-ops reports OK"
-            if run_q "$TEST_OPS" test -o "$op" -b MTL0 </dev/null; then
+            if run_capture "$TEST_OPS" test -o "$op" -b MTL0 </dev/null; then
                 harness_record pass "op:${op}"
             elif paravirtual_unsupported "$RUN_OUTPUT"; then
-                detail "op:${op} | not supported on the CI VM's paravirtualized GPU (runs on CPU); needs real hardware"
+                log "skip op:${op} (not supported on the CI VM's paravirtualized GPU; needs real hardware)"
             else
                 harness_record fail "op:${op}"
             fi
