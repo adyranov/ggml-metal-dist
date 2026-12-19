@@ -8,7 +8,7 @@ Metal-enabled [llama.cpp](https://github.com/ggml-org/llama.cpp) built from the 
 `llama-quantize`, `llama-gguf-split`, `llama-mtmd-cli`, `llama-imatrix`,
 `llama-perplexity`, `llama-tokenize`, `llama-tts`, `llama-export-lora`,
 `llama-cvector-generator`, `llama-batched-bench`, `llama-fit-params`,
-`llama-results`, `llama-debug-template-parser`, `llama-template-analysis`
+`llama-results`, `ggml-metal-tuning`
 
 ## 🧱 Runtime dependencies
 

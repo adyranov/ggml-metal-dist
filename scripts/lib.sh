@@ -820,7 +820,8 @@ prepare_ggml_source() {
         fi
         rm -rf "${dest:?}"
         mkdir -p "$(dirname "$dest")"
-        rsync -a --exclude='.git' --exclude='.git/' "$GGML_SOURCE_DIR/" "$dest/"
+        # a local checkout's in-tree build dirs hold a CMakeCache tied to that checkout's path
+        rsync -a --exclude='.git' --exclude='.git/' --exclude='/build/' --exclude='/build-*/' "$GGML_SOURCE_DIR/" "$dest/"
         return 0
     fi
 

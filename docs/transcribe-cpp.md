@@ -21,7 +21,7 @@ No Homebrew runtime dependencies. Models are GGUF files fetched from Hugging Fac
 
 The manifest uses the default `ggml_path` (`ggml`): transcribe.cpp vendors ggml as a tracked subtree at `ggml/` (see `ggml/UPSTREAM`), so source prep replaces it with this distribution's reconciled Metal-on-Intel fork before build.
 
-**Note:** transcribe.cpp vendors ggml v0.15.2 while the injected fork is pinned at `v0.18.1` — a three-minor-version gap. The pinned v0.1.3 source builds and links against the injected fork with **no compat patch** (patch count: 0), so `patches/transcribe-cpp/` is not needed yet. If a future refresh depends on new ggml APIs, add compat shims under `patches/transcribe-cpp/` — see [ggml-metal-patch.md](ggml-metal-patch.md).
+**Note:** transcribe.cpp vendors a patched ggml tree that adds `ggml_backend_set_reg_filter` and `ggml_backend_dev_props.device_uuid`; upstream ggml has neither. `patches/transcribe-cpp/0001-upstream-ggml-api-compat.patch` drops both uses, so `TRANSCRIBE_BACKENDS` no longer filters backend registration and `device_uuid` is always NULL.
 
 ## 🧪 Validation
 
