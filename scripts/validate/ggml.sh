@@ -18,6 +18,12 @@ TEST_OPS=$BIN_DIR/test-backend-ops
 # Correctness (test mode) is the same op-level check as unit smoke for ggml.
 # Performance (perf mode) benchmarks the same representative Metal ops on MTL0.
 
+# CI VMs expose a paravirtualized GPU outside the fork's verified configs, so ops
+# fall back to CPU and test-backend-ops runs no cases. On real hardware that is a failure.
+paravirtual_unsupported() {
+    grep -q 'Apple Paravirtual device' <<<"$1" && grep -q 'no test case ran' <<<"$1"
+}
+
 run_ggml() {
     harness_reset
     harness_preamble "$TOOL" "$MODEL_TIER" "$RUN_BUILD"
@@ -27,7 +33,13 @@ run_ggml() {
         phase "Op checks (smoke)"
         for op in MUL_MAT FLASH_ATTN_EXT; do
             describe_test "Metal op ${op} vs CPU reference" "test-backend-ops reports OK"
-            check "op:${op}" "$TEST_OPS" test -o "$op" -b MTL0 </dev/null
+            if run_q "$TEST_OPS" test -o "$op" -b MTL0 </dev/null; then
+                harness_record pass "op:${op}"
+            elif paravirtual_unsupported "$RUN_OUTPUT"; then
+                detail "op:${op} | not supported on the CI VM's paravirtualized GPU (runs on CPU); needs real hardware"
+            else
+                harness_record fail "op:${op}"
+            fi
         done
     else
         phase "Op checks (full suite)"
