@@ -30,7 +30,8 @@ fi
 run_cli() {
     local label=$1 gguf=$2 np=$3 prompt=$4 expect=$5 ctx=$6 mode=$7
     shift 7
-    local common=(--no-warmup)
+    # fixed seed: a sampled completion must not miss the expected keyword by chance
+    local common=(--no-warmup --seed 42)
     [ "$HARNESS_VERBOSE" != 1 ] && common+=(--log-file /dev/null)
     if [ "$mode" = chat ]; then
         set -- "$LLAMA_COMPLETION" -m "$gguf" -ngl "$NGL" -c "$ctx" -n "$np" \

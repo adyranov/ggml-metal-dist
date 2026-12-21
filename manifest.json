@@ -187,7 +187,7 @@
             "name": "Qwen4-35B-A3B",
             "repo": "unsloth/Qwen4-35B-A3B-GGUF",
             "file": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-*-of-00002.gguf",
-            "samplers": "--reasoning off --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0 --seed 42",
+            "samplers": "--reasoning off --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0",
             "ctx": 4096,
             "n_predict": 256,
             "prompt": "Write a Python function nth_fibonacci(n) using memoization.",

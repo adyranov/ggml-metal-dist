@@ -51,7 +51,8 @@ run_cli() {
 # silence from a broken backend fails the keyword check.
 run_tts() {
     local label=$1 model=$2 backend=$3 text=$4 expected=$5 voice=$6 codec=$7 check=$8 extra=$9
-    local wav args=(--backend "$backend" -m "$model" --tts "$text" -l en -t "$THREADS")
+    # fixed seed: sampled speech must transcribe back the same way on every run
+    local wav args=(--backend "$backend" -m "$model" --tts "$text" -l en -t "$THREADS" --seed 42)
     [ -z "$voice" ] || args+=(--voice "$voice")
     [ -z "$codec" ] || args+=(--codec-model "$codec")
     # shellcheck disable=SC2206 # extra holds space-separated CLI flags
