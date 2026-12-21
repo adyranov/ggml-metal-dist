@@ -30,13 +30,13 @@ Sides run interleaved over `--rounds R` (default 4): odd rounds A then B, even r
 
 ```sh
 # branch vs branch
-./scripts/fork.sh ab release/1.3.0 idea/q5k-decode
+./scripts/fork.sh ab metal-intel-mac idea/q5k-decode
 
 # uncommitted edits vs a ref, one op family
-./scripts/fork.sh ab release/1.3.0 WORKTREE --ops MUL_MAT --filter 'type_a=q4_K'
+./scripts/fork.sh ab metal-intel-mac WORKTREE --ops MUL_MAT --filter 'type_a=q4_K'
 
 # env-only A/B, no second build
-./scripts/fork.sh ab release/1.3.0 release/1.3.0 --env-b GGML_METAL_FA_SCALAR=1 --level llama
+./scripts/fork.sh ab metal-intel-mac metal-intel-mac --env-b GGML_METAL_FA_SCALAR=1 --level llama
 ```
 
 Sources and builds are cached under `bench-results/cache/`. A SHA is exported once with `git archive` into `<sha12>/src`; `WORKTREE` is rsynced into `worktree/src` (without `.git`, `/build/`, `/build-*/`) and rebuilt incrementally every run. Build dirs sit next to `src` and are reused.

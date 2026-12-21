@@ -18,13 +18,13 @@
   "repos": {
     "ggml": {
       "url": "https://github.com/adyranov/ggml.git",
-      "branch": "release/1.3.0",
+      "branch": "metal-intel-mac",
       "upstream_url": "https://github.com/ggml-org/ggml.git",
       "upstream_ref": "v1.3.0"
     },
     "llama-cpp": {
       "upstream_url": "https://github.com/ggml-org/llama.cpp.git",
-      "upstream_ref": "b13499"
+      "upstream_ref": "b13560"
     },
     "whisper-cpp": {
       "upstream_url": "https://github.com/ggml-org/whisper.cpp.git",
