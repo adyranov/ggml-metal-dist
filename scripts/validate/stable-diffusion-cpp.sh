@@ -76,7 +76,7 @@ bench_warm_unsupported() {
 }
 
 bench_sd() {
-    local repo_ref name family repo file_tpl steps cfg neg prompt width height min_bytes file diff_path extra out
+    local repo_ref name family repo file_tpl steps cfg neg prompt width height min_bytes sd_args file diff_path extra out
     local args=() start wall elapsed i
     local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1}
     bench_reset
@@ -84,7 +84,7 @@ bench_sd() {
     [ -x "$SD_CLI" ] || die "sd-cli not found at $SD_CLI"
     mkdir -p "$OUT_DIR"
 
-    while IFS=$'\t' read -r name family repo file_tpl steps cfg neg prompt width height min_bytes; do
+    while IFS=$'\t' read -r name family repo file_tpl steps cfg neg prompt width height min_bytes sd_args; do
         [ -n "$name" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
         phase "Bench: ${name}"
@@ -111,6 +111,8 @@ bench_sd() {
         fi
         # shellcheck disable=SC2206
         args+=( $extra -p "$prompt" -W "$width" -H "$height" )
+        # shellcheck disable=SC2206
+        args+=( $sd_args )
         [ "$neg" = 1 ] && args+=( -n "$NEGATIVE" )
         args+=( --cfg-scale "$cfg" --steps "$steps" )
         args+=( --offload-to-cpu --diffusion-fa --vae-tiling --clip-on-cpu -t "$THREADS" --seed 42 -o "$out" -v )
@@ -144,8 +146,8 @@ bench_sd() {
 }
 
 run_sd() {
-    local name=$1 family=$2 steps=$3 cfg=$4 neg=$5 prompt=$6 w=$7 h=$8 min_bytes=$9
-    shift 9
+    local name=$1 family=$2 steps=$3 cfg=$4 neg=$5 prompt=$6 w=$7 h=$8 min_bytes=$9 sd_args=${10}
+    shift 10
     local out_png log rc=0
     out_png="$ARTIFACTS_DIR/${name}.png"
     log=$(_mktmp)
@@ -162,6 +164,8 @@ run_sd() {
     args+=(-p "$prompt" -W "$w" -H "$h"
         --steps "$steps" --cfg-scale "$cfg" -o "$out_png" -v
         --offload-to-cpu --diffusion-fa --vae-tiling --clip-on-cpu -t "$THREADS" --seed 42 "$@")
+    # shellcheck disable=SC2206
+    args+=( $sd_args )
     [ "$neg" = 1 ] && args+=( -n "$NEGATIVE" )
 
     if run_q "$SD_CLI" "${args[@]}" >"$log" 2>&1 && assert_png "$out_png" "$w" "$h" "$min_bytes"; then
@@ -178,7 +182,7 @@ run_all() {
     [ -x "$SD_CLI" ] || die "sd-cli not found at $SD_CLI"
     mkdir -p "$ARTIFACTS_DIR"
 
-    while IFS=$'\t' read -r name family repo tpl steps cfg neg prompt width height min_bytes; do
+    while IFS=$'\t' read -r name family repo tpl steps cfg neg prompt width height min_bytes sd_args; do
         [ -n "$name" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
         phase "Model: ${name}"
@@ -196,7 +200,7 @@ run_all() {
             continue
         fi
         # shellcheck disable=SC2086
-        run_sd "$name" "$family" "$steps" "$cfg" "$neg" "$prompt" "$width" "$height" "$min_bytes" $run_args
+        run_sd "$name" "$family" "$steps" "$cfg" "$neg" "$prompt" "$width" "$height" "$min_bytes" "$sd_args" $run_args
     done < <(manifest_models "$TOOL" "$MODEL_TIER")
 
     harness_summary

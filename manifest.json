@@ -18,7 +18,7 @@
   "repos": {
     "ggml": {
       "url": "https://github.com/adyranov/ggml.git",
-      "branch": "release/1.3.0",
+      "branch": "metal-intel-mac",
       "upstream_url": "https://github.com/ggml-org/ggml.git",
       "upstream_ref": "v1.3.0"
     },
@@ -308,13 +308,14 @@
                 "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
                 "file": "Qwen3-4B-Instruct-2507-{llm_quant}.gguf"
               }
-            ]
+            ],
+            "license": "Apache-2.0"
           },
           {
-            "name": "flux1-schnell",
-            "family": "flux",
-            "repo": "second-state/FLUX.1-schnell-GGUF",
-            "file_tpl": "flux1-schnell-Q4_0.gguf",
+            "name": "flux2-klein-4b",
+            "family": "flux2",
+            "repo": "leejet/FLUX.2-klein-4B-GGUF",
+            "file_tpl": "flux-2-klein-4b-{quant}.gguf",
             "steps": 4,
             "cfg": 1.0,
             "neg": false,
@@ -322,18 +323,44 @@
             "width": 1024,
             "height": 1024,
             "min_bytes": 10000,
+            "license": "Apache-2.0",
             "encoders": [
               {
                 "flag": "vae",
-                "file": "ae.safetensors"
+                "repo": "Comfy-Org/Flux-2-Klein-4B",
+                "file": "split_files/vae/flux2-vae.safetensors"
               },
               {
-                "flag": "clip_l",
-                "file": "clip_l.safetensors"
+                "flag": "llm",
+                "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+                "file": "Qwen3-4B-Instruct-2507-{llm_quant}.gguf"
+              }
+            ]
+          },
+          {
+            "name": "qwen-image-2.1-turbo",
+            "family": "qwen-image",
+            "repo": "unsloth/Qwen-Image-2.1-Turbo-GGUF",
+            "file_tpl": "qwen-image-2.1-turbo-Q4_K_M.gguf",
+            "steps": 8,
+            "cfg": 1.0,
+            "neg": false,
+            "prompt": "A cinematic photograph of an astronaut in a neon Tokyo ramen bar at night.",
+            "width": 1024,
+            "height": 1024,
+            "min_bytes": 10000,
+            "args": "--sigmas qwen-image-2.1-turbo --sampling-method euler",
+            "license": "qwen-research (non-commercial)",
+            "encoders": [
+              {
+                "flag": "vae",
+                "repo": "Comfy-Org/Qwen-Image-2.1",
+                "file": "vae/qwen_image_2.1_vae_bf16.safetensors"
               },
               {
-                "flag": "t5xxl",
-                "file": "t5xxl-Q8_0.gguf"
+                "flag": "llm",
+                "repo": "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+                "file": "Qwen3VL-8B-Instruct-Q4_K_M.gguf"
               }
             ]
           }
@@ -386,6 +413,17 @@
             "repo": "cstr/parakeet-tdt_ctc-110m-GGUF",
             "file": "parakeet-tdt_ctc-110m-q4_k.gguf",
             "expected": "country fellow americans"
+          },
+          {
+            "name": "kokoro-82m",
+            "repo": "cstr/kokoro-82m-GGUF",
+            "file": "kokoro-82m-q8_0.gguf",
+            "expected": "quick brown fox lazy dog",
+            "backend": "kokoro",
+            "tts": "The quick brown fox jumps over the lazy dog.",
+            "voice_repo": "cstr/kokoro-voices-GGUF",
+            "voice_file": "kokoro-voice-af_heart.gguf",
+            "license": "Apache-2.0"
           }
         ],
         "full": [
@@ -416,6 +454,31 @@
             "repo": "cstr/qwen3-asr-0.6b-GGUF",
             "file": "qwen3-asr-0.6b-q4_k.gguf",
             "expected": "country fellow americans"
+          },
+          {
+            "name": "kokoro-82m",
+            "repo": "cstr/kokoro-82m-GGUF",
+            "file": "kokoro-82m-q8_0.gguf",
+            "expected": "quick brown fox lazy dog",
+            "backend": "kokoro",
+            "tts": "The quick brown fox jumps over the lazy dog.",
+            "voice_repo": "cstr/kokoro-voices-GGUF",
+            "voice_file": "kokoro-voice-af_heart.gguf",
+            "license": "Apache-2.0"
+          },
+          {
+            "name": "qwen3-tts-1.7b",
+            "repo": "cstr/qwen3-tts-1.7b-base-GGUF",
+            "file": "qwen3-tts-12hz-1.7b-base-q8_0.gguf",
+            "expected": "quick brown fox lazy dog",
+            "backend": "qwen3-tts-1.7b-base",
+            "tts": "The quick brown fox jumps over the lazy dog.",
+            "voice_repo": "cstr/qwen3-tts-voices-GGUF",
+            "voice_file": "qwen3-tts-voice-1.7b-designed.gguf",
+            "codec_repo": "cstr/qwen3-tts-tokenizer-12hz-GGUF",
+            "codec_file": "qwen3-tts-tokenizer-12hz.gguf",
+            "args": "--i-have-rights",
+            "license": "Apache-2.0"
           }
         ]
       }
@@ -609,7 +672,8 @@
             "model_file": "omnivoice-base-Q8_0.gguf",
             "codec_file": "omnivoice-tokenizer-Q8_0.gguf",
             "lang": "English",
-            "text": "Hello world, this is a test of local text to speech."
+            "text": "Hello world, this is a test of local text to speech.",
+            "license": "CC-BY-NC-4.0"
           }
         ],
         "full": [
@@ -619,7 +683,8 @@
             "model_file": "omnivoice-base-Q8_0.gguf",
             "codec_file": "omnivoice-tokenizer-F32.gguf",
             "lang": "English",
-            "text": "Hello world, this is a test of local text to speech."
+            "text": "Hello world, this is a test of local text to speech.",
+            "license": "CC-BY-NC-4.0"
           }
         ]
       }
