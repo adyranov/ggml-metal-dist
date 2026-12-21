@@ -1388,7 +1388,9 @@ hf_fetch() {
         hf_cmd+=("$arg")
     done < <(hf_cli)
     cache=$(hf_cache_dir)
-    find_pat=${find_glob:-$(basename "$pattern")}
+    # find -iname matches basenames only, so a pattern's directory part is dropped
+    find_pat=${find_glob:-$pattern}
+    find_pat=${find_pat##*/}
     detail "hf | ${repo} ← ${pattern}"
     detail "hf | cache ${cache}"
     if [ -n "$expected_sha256" ]; then

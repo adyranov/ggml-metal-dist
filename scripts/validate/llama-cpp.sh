@@ -133,10 +133,11 @@ parse_llama_bench_md() {
 # Cold: each sample is a fresh llama-bench process (single rep, warmup disabled).
 bench_llama_cold() {
     local label=$1 gguf=$2 runs=$3
+    shift 3
     local i
     for ((i = 1; i <= runs; i++)); do
         if ! run_capture "$LLAMA_BENCH" -m "$gguf" -ngl "$NGL" -fa "$FA" \
-            -p 512 -n 128 -r 1 --no-warmup -o md </dev/null; then
+            -p 512 -n 128 -r 1 --no-warmup -o md "$@" </dev/null; then
             bench_warn "${label}: llama-bench cold run ${i} failed"
             bench_row "$label" "pp512 t/s" "n/a" "t/s" cold
             bench_row "$label" "tg128 t/s" "n/a" "t/s" cold
@@ -150,6 +151,7 @@ bench_llama_cold() {
 # repetitions after the native warmup run; per-rep samples come from JSON.
 bench_llama_warm() {
     local label=$1 gguf=$2 runs=$3 warmups=$4
+    shift 4
     local -a warmup_args=()
     local parsed rc=0 metric value
     [ "$runs" -gt 0 ] || return 0
@@ -157,7 +159,7 @@ bench_llama_warm() {
     # to --no-warmup and any positive count to the native warmup.
     [ "$warmups" -gt 0 ] || warmup_args=(--no-warmup)
     if ! run_capture "$LLAMA_BENCH" -m "$gguf" -ngl "$NGL" -fa "$FA" \
-        -p 512 -n 128 -r "$runs" ${warmup_args[@]+"${warmup_args[@]}"} -o json </dev/null; then
+        -p 512 -n 128 -r "$runs" ${warmup_args[@]+"${warmup_args[@]}"} -o json "$@" </dev/null; then
         bench_warn "${label}: llama-bench warm run failed"
         bench_row "$label" "pp512 t/s" "n/a" "t/s" warm
         bench_row "$label" "tg128 t/s" "n/a" "t/s" warm
@@ -176,13 +178,13 @@ bench_llama_warm() {
 }
 
 bench_llama() {
-    local repo_ref label repo pat samplers ctx np prompt expect
+    local repo_ref label repo pat samplers ctx np prompt expect args
     local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1} warmups=${BENCH_WARMUPS:-0}
     bench_reset
     bench_preamble "$TOOL" "$RUN_BUILD"
     [ -x "$LLAMA_BENCH" ] || die "llama-bench not found at $LLAMA_BENCH"
 
-    while IFS=$'\t' read -r label repo pat samplers ctx np prompt expect; do
+    while IFS=$'\t' read -r label repo pat samplers ctx np prompt expect args; do
         [ -n "$label" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$label" ] || continue
         phase "Bench: ${label}"
@@ -195,10 +197,12 @@ bench_llama() {
         fi
         if [ "$mode" = warm ]; then
             detail "bench | warm: llama-bench in-process repetitions (runs=${runs}, warmups=${warmups})"
-            bench_llama_warm "$label" "$GGUF_PATH" "$runs" "$warmups"
+            # shellcheck disable=SC2086
+            bench_llama_warm "$label" "$GGUF_PATH" "$runs" "$warmups" $args
         else
             detail "bench | cold: fresh llama-bench process per sample (runs=${runs})"
-            bench_llama_cold "$label" "$GGUF_PATH" "$runs"
+            # shellcheck disable=SC2086
+            bench_llama_cold "$label" "$GGUF_PATH" "$runs" $args
         fi
     done < <(manifest_models "$TOOL" "$MODEL_TIER")
 
@@ -211,11 +215,11 @@ run_llama() {
     harness_preamble "$TOOL" "$MODEL_TIER" "$RUN_BUILD"
     [ -x "$LLAMA_COMPLETION" ] || die "llama-completion not found at $LLAMA_COMPLETION"
 
-    while IFS=$'\t' read -r label repo pat samplers ctx np prompt expect; do
+    while IFS=$'\t' read -r label repo pat samplers ctx np prompt expect args; do
         [ -n "$label" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$label" ] || continue
         # shellcheck disable=SC2086
-        stage_model "$label" "$repo" "$pat" "$ctx" "$np" "$prompt" "$expect" $samplers
+        stage_model "$label" "$repo" "$pat" "$ctx" "$np" "$prompt" "$expect" $samplers $args
     done < <(manifest_models "$TOOL" "$MODEL_TIER")
 
     harness_summary

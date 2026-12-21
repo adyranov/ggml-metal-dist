@@ -114,7 +114,18 @@ def tools_for_pipeline(data: dict, pipeline: str) -> list[str]:
 
 
 MODEL_FIELDS: dict[str, list[str]] = {
-    "llama-cpp": ["name", "repo", "file", "samplers", "ctx", "n_predict", "prompt", "expect"],
+    # "args" (optional, last) is passed to both llama-completion and llama-bench, e.g. "-ncmoe 10"
+    "llama-cpp": [
+        "name",
+        "repo",
+        "file",
+        "samplers",
+        "ctx",
+        "n_predict",
+        "prompt",
+        "expect",
+        "args",
+    ],
     "whisper-cpp": ["name", "id", "expected"],
     "stable-diffusion-cpp": [
         "name",

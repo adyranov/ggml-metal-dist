@@ -182,6 +182,18 @@
             "n_predict": 320,
             "prompt": "List three trade-offs between consistency and availability in a distributed store.",
             "expect": ""
+          },
+          {
+            "name": "Qwen4-35B-A3B",
+            "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+            "file": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-*-of-00002.gguf",
+            "samplers": "--reasoning off --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0 --seed 42",
+            "ctx": 4096,
+            "n_predict": 256,
+            "prompt": "Write a Python function nth_fibonacci(n) using memoization.",
+            "expect": "def",
+            "args": "-ncmoe 10",
+            "license": "Apache-2.0"
           }
         ]
       }

@@ -471,11 +471,8 @@ cmd_verify_hf_cache() {
     local missing=0
     while IFS=$'\t' read -r repo pattern; do
         [ -n "$repo" ] || continue
+        # find -iname matches basenames only, so a pattern's directory part is dropped
         find_pat=${pattern##*/}
-        case "$pattern" in
-            *'?'*|*'*'*) find_pat=$pattern ;;
-            *) ;;
-        esac
         digest=$(manifest_hf_sha256 "$tool" "$model_tier" "$repo" "$pattern")
         if [ -n "$digest" ]; then
             cached=$(_hf_find_cached_matching "$cache" "$repo" "$find_pat" "$digest") || true
