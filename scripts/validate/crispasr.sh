@@ -15,13 +15,16 @@ parse_validate_cli "$@"
 TOOL=$(basename "$0" .sh)
 CRISPASR_CLI=$BIN_DIR/crispasr
 THREADS=${THREADS:-$(ncpu)}
+# TTS output is transcribed back with this model (TTS_CHECK_ASR_FILE in manifest_cli.py)
+TTS_CHECK_REPO=ggerganov/whisper.cpp
+TTS_CHECK_FILE=ggml-base.en.bin
 
 
 
 
 run_cli() {
-    local label=$1 model=$2 backend=$3 expected=$4
-    local args=(-m "$model" -f "$SAMPLE" -nt -t "$THREADS")
+    local label=$1 model=$2 backend=$3 expected=$4 sample=${5:-$SAMPLE}
+    local args=(-m "$model" -f "$sample" -nt -t "$THREADS")
     [ -z "$backend" ] || args=(--backend "$backend" "${args[@]}")
     case "$backend" in
         cohere) args+=(-sl en) ;;
@@ -30,7 +33,7 @@ run_cli() {
     esac
 
     detail "run | ${label} (${backend:-auto}, threads=${THREADS})"
-    describe_test "transcribe jfk.wav (${label}, ${backend:-auto})" "transcript contains: ${expected}"
+    describe_test "transcribe $(basename "$sample") (${label}, ${backend:-auto})" "transcript contains: ${expected}"
     local out_log err_log rc=0
     out_log=$(_mktmp)
     err_log=$(_mktmp)
@@ -44,8 +47,36 @@ run_cli() {
     keywords_present "$RUN_OUTPUT" "$expected"
 }
 
+# Synthesize TTS_TEXT, then transcribe the WAV with the check model: noise or
+# silence from a broken backend fails the keyword check.
+run_tts() {
+    local label=$1 model=$2 backend=$3 text=$4 expected=$5 voice=$6 codec=$7 check=$8 extra=$9
+    # fixed seed: sampled speech must transcribe back the same way on every run
+    local wav args=(--backend "$backend" -m "$model" --tts "$text" -l en -t "$THREADS" --seed 42)
+    [ -z "$voice" ] || args+=(--voice "$voice")
+    [ -z "$codec" ] || args+=(--codec-model "$codec")
+    # shellcheck disable=SC2206 # extra holds space-separated CLI flags
+    [ -z "$extra" ] || args+=( $extra )
+    wav="$(_mktmp).wav"
+    _TMPFILES+=("$wav")
+    args+=(--tts-output "$wav")
+
+    detail "run | ${label} (${backend}, threads=${THREADS})"
+    describe_test "speak (${label}, ${backend})" "WAV transcribes to: ${expected}"
+    local err_log rc=0
+    err_log=$(_mktmp)
+    echo_cmd "$CRISPASR_CLI" "${args[@]}"
+    "$CRISPASR_CLI" "${args[@]}" >"$err_log" 2>&1 </dev/null || rc=$?
+    if [ "$rc" -ne 0 ] || [ ! -s "$wav" ]; then
+        cat "$err_log" >&2
+        return 1
+    fi
+    detail "run | wav $(harness_file_size "$wav")"
+    run_cli "${label} roundtrip" "$check" "" "$expected" "$wav"
+}
+
 run_crispasr() {
-    local name repo file expected backend
+    local name repo file expected backend tts voice_repo voice_file codec_repo codec_file extra voice codec check
     harness_reset
     harness_preamble "$TOOL" "$MODEL_TIER" "$RUN_BUILD"
     if [ ! -x "$CRISPASR_CLI" ] && [ -x "$BUILD_DIR/bin/crispasr" ]; then
@@ -62,11 +93,32 @@ run_crispasr() {
     detail "crispasr | sample ${SAMPLE}"
     [ -f "$SAMPLE" ] || die "sample not found: $SAMPLE (set SAMPLE= or clone source)"
 
-    while IFS=$'\t' read -r name repo file expected backend; do
+    while IFS=$'\t' read -r name repo file expected backend tts voice_repo voice_file codec_repo codec_file extra; do
         [ -n "$name" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
         phase "Model: ${name}"
         detail "model | ${repo}/${file}"
+        if [ -n "$tts" ]; then
+            voice="" codec=""
+            if [ -n "$voice_file" ] && hf_fetch "$voice_repo" "$voice_file"; then voice=$HF_FILE; fi
+            if [ -n "$codec_file" ] && hf_fetch "$codec_repo" "$codec_file"; then codec=$HF_FILE; fi
+            if { [ -n "$voice_file" ] && [ -z "$voice" ]; } || { [ -n "$codec_file" ] && [ -z "$codec" ]; } ||
+                ! hf_fetch "$TTS_CHECK_REPO" "$TTS_CHECK_FILE"; then
+                harness_record fail "${name} (download)"
+                continue
+            fi
+            check=$HF_FILE
+            if ! hf_fetch "$repo" "$file"; then
+                harness_record fail "${name} (download)"
+                continue
+            fi
+            if run_tts "$name" "$HF_FILE" "$backend" "$tts" "$expected" "$voice" "$codec" "$check" "$extra"; then
+                harness_record pass "${name}"
+            else
+                harness_record fail "${name} (speak)"
+            fi
+            continue
+        fi
         if ! hf_fetch "$repo" "$file"; then
             harness_record fail "${name} (download)"
             continue
@@ -197,9 +249,11 @@ bench_crispasr() {
     detail "crispasr | sample ${SAMPLE}"
     [ -f "$SAMPLE" ] || die "sample not found: $SAMPLE (set SAMPLE= or clone source)"
 
-    while IFS=$'\t' read -r name repo file expected backend; do
+    while IFS=$'\t' read -r name repo file expected backend tts _; do
         [ -n "$name" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
+        # shortcut: the benchmark covers transcription only; TTS entries are skipped
+        [ -z "$tts" ] || continue
         phase "Bench: ${name}"
         detail "model | ${repo}/${file}"
         if ! hf_fetch "$repo" "$file"; then

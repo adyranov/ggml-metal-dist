@@ -34,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 WHISPER_HF_REPO = "ggerganov/whisper.cpp"
+TTS_CHECK_ASR_FILE = "ggml-base.en.bin"
 
 
 def manifest_path() -> Path:
@@ -113,7 +114,18 @@ def tools_for_pipeline(data: dict, pipeline: str) -> list[str]:
 
 
 MODEL_FIELDS: dict[str, list[str]] = {
-    "llama-cpp": ["name", "repo", "file", "samplers", "ctx", "n_predict", "prompt", "expect"],
+    # "args" (optional, last) is passed to both llama-completion and llama-bench, e.g. "-ncmoe 10"
+    "llama-cpp": [
+        "name",
+        "repo",
+        "file",
+        "samplers",
+        "ctx",
+        "n_predict",
+        "prompt",
+        "expect",
+        "args",
+    ],
     "whisper-cpp": ["name", "id", "expected"],
     "stable-diffusion-cpp": [
         "name",
@@ -127,8 +139,24 @@ MODEL_FIELDS: dict[str, list[str]] = {
         "width",
         "height",
         "min_bytes",
+        "args",
     ],
-    "crispasr": ["name", "repo", "file", "expected", "backend"],
+    # TTS entries set "tts" (the text to speak) and "expected" (words the
+    # spoken text must transcribe back to); voice and codec files and extra
+    # CLI args are optional
+    "crispasr": [
+        "name",
+        "repo",
+        "file",
+        "expected",
+        "backend",
+        "tts",
+        "voice_repo",
+        "voice_file",
+        "codec_repo",
+        "codec_file",
+        "args",
+    ],
     "transcribe-cpp": ["name", "repo", "file", "expected", "backend"],
     "acestep-cpp": ["name", "repo", "lm", "enc", "dit", "vae", "caption", "steps", "duration"],
     "omnivoice-cpp": ["name", "repo", "model_file", "codec_file", "lang", "text"],
@@ -397,6 +425,12 @@ def _hf_pairs_for_entry(tool: str, tier: str, entry: dict) -> list[tuple[str, st
         pairs.append((WHISPER_HF_REPO, f"ggml-{model_id}.bin"))
     elif tool in ("llama-cpp", "crispasr", "transcribe-cpp"):
         pairs.append((entry["repo"], entry["file"]))
+        for key in ("voice", "codec"):
+            if entry.get(f"{key}_file"):
+                pairs.append((entry[f"{key}_repo"], entry[f"{key}_file"]))
+        if entry.get("tts"):
+            # the spoken output is transcribed back with this model
+            pairs.append((WHISPER_HF_REPO, TTS_CHECK_ASR_FILE))
     elif tool == "acestep-cpp":
         repo = entry["repo"]
         for key in ("lm", "enc", "dit", "vae"):
