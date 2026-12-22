@@ -115,7 +115,7 @@ bench_sd() {
         args+=( $sd_args )
         [ "$neg" = 1 ] && args+=( -n "$NEGATIVE" )
         args+=( --cfg-scale "$cfg" --steps "$steps" )
-        args+=( --offload-to-cpu --diffusion-fa --vae-tiling --clip-on-cpu -t "$THREADS" --seed 42 -o "$out" -v )
+        args+=( --offload-to-cpu --diffusion-fa --vae-tiling -t "$THREADS" --seed 42 -o "$out" -v )
         if [ "$mode" = warm ]; then
             bench_warm_unsupported "$name"
             continue
@@ -163,7 +163,7 @@ run_sd() {
     fi
     args+=(-p "$prompt" -W "$w" -H "$h"
         --steps "$steps" --cfg-scale "$cfg" -o "$out_png" -v
-        --offload-to-cpu --diffusion-fa --vae-tiling --clip-on-cpu -t "$THREADS" --seed 42 "$@")
+        --offload-to-cpu --diffusion-fa --vae-tiling -t "$THREADS" --seed 42 "$@")
     # shellcheck disable=SC2206
     args+=( $sd_args )
     [ "$neg" = 1 ] && args+=( -n "$NEGATIVE" )
