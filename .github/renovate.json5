@@ -26,17 +26,6 @@
     },
     {
       customType: "regex",
-      description: "Track whisper.cpp upstream releases (semver)",
-      managerFilePatterns: ["/^manifest\\.json$/"],
-      matchStrings: [
-        '"upstream_url":\\s*"https://github\\.com/ggml-org/whisper\\.cpp\\.git",\\s*"upstream_ref":\\s*"(?<currentValue>[^"]+)"',
-      ],
-      depNameTemplate: "ggml-org/whisper.cpp",
-      datasourceTemplate: "github-tags",
-      versioningTemplate: "semver",
-    },
-    {
-      customType: "regex",
       description: "Track stable-diffusion.cpp upstream releases",
       managerFilePatterns: ["/^manifest\\.json$/"],
       matchStrings: [
@@ -59,17 +48,6 @@
     },
     {
       customType: "regex",
-      description: "Track transcribe.cpp upstream releases (semver)",
-      managerFilePatterns: ["/^manifest\\.json$/"],
-      matchStrings: [
-        '"upstream_url":\\s*"https://github\\.com/handy-computer/transcribe\\.cpp\\.git",\\s*"upstream_ref":\\s*"(?<currentValue>[^"]+)"',
-      ],
-      depNameTemplate: "handy-computer/transcribe.cpp",
-      datasourceTemplate: "github-tags",
-      versioningTemplate: "semver",
-    },
-    {
-      customType: "regex",
       description: "Track acestep.cpp upstream (no tags: pin master commit digest)",
       managerFilePatterns: ["/^manifest\\.json$/"],
       matchStrings: [
@@ -77,18 +55,6 @@
       ],
       depNameTemplate: "ServeurpersoCom/acestep.cpp",
       packageNameTemplate: "https://github.com/ServeurpersoCom/acestep.cpp.git",
-      currentValueTemplate: "master",
-      datasourceTemplate: "git-refs",
-    },
-    {
-      customType: "regex",
-      description: "Track omnivoice.cpp upstream (no tags: pin master commit digest)",
-      managerFilePatterns: ["/^manifest\\.json$/"],
-      matchStrings: [
-        '"upstream_url":\\s*"https://github\\.com/ServeurpersoCom/omnivoice\\.cpp\\.git",\\s*"upstream_ref":\\s*"(?<currentDigest>[0-9a-f]{40})"',
-      ],
-      depNameTemplate: "ServeurpersoCom/omnivoice.cpp",
-      packageNameTemplate: "https://github.com/ServeurpersoCom/omnivoice.cpp.git",
       currentValueTemplate: "master",
       datasourceTemplate: "git-refs",
     },
@@ -125,7 +91,7 @@
     },
     {
       description: "Low-frequency upstreams — individual PRs per dep",
-      matchDepNames: ["ggml-org/ggml", "ggml-org/whisper.cpp", "CrispStrobe/CrispASR", "handy-computer/transcribe.cpp", "ServeurpersoCom/acestep.cpp", "ServeurpersoCom/omnivoice.cpp"],
+      matchDepNames: ["ggml-org/ggml", "CrispStrobe/CrispASR", "ServeurpersoCom/acestep.cpp"],
       schedule: ["at any time"],
       minimumReleaseAge: "2 days",
       branchPrefix: "renovate/upstream-",

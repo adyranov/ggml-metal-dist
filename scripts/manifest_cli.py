@@ -56,7 +56,6 @@ _REQUIRED_GGML_REPO_KEYS = ("url", "branch", "upstream_url", "upstream_ref")
 _REQUIRED_APP_REPO_KEYS = ("upstream_url", "upstream_ref")
 _REQUIRED_TOOL_KEYS = ("repo", "pipelines")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_DIGEST_REQUIRED_TOOLS = {"transcribe-cpp"}
 KNOWN_PIPELINES = ("compile", "prefetch", "run", "integration", "performance", "release")
 
 
@@ -137,7 +136,6 @@ MODEL_FIELDS: dict[str, list[str]] = {
         "mmproj_file",
         "media",
     ],
-    "whisper-cpp": ["name", "id", "expected"],
     "stable-diffusion-cpp": [
         "name",
         "family",
@@ -154,7 +152,8 @@ MODEL_FIELDS: dict[str, list[str]] = {
     ],
     # TTS entries set "tts" (the text to speak) and "expected" (words the
     # spoken text must transcribe back to); voice and codec files and extra
-    # CLI args are optional
+    # CLI args are optional. A companion file (e.g. a diarization model) is
+    # fetched and replaces "{companion}" in "args".
     "crispasr": [
         "name",
         "repo",
@@ -167,10 +166,10 @@ MODEL_FIELDS: dict[str, list[str]] = {
         "codec_repo",
         "codec_file",
         "args",
+        "companion_repo",
+        "companion_file",
     ],
-    "transcribe-cpp": ["name", "repo", "file", "expected", "backend"],
     "acestep-cpp": ["name", "repo", "lm", "enc", "dit", "vae", "caption", "steps", "duration"],
-    "omnivoice-cpp": ["name", "repo", "model_file", "codec_file", "lang", "text"],
 }
 
 
@@ -208,9 +207,6 @@ def _validate_model_adapters(data: dict) -> None:
             )
         for tier, entry in entries:
             digest = entry.get("sha256")
-            if name in _DIGEST_REQUIRED_TOOLS and digest is None:
-                label = entry.get("name", "<unnamed>")
-                sys.exit(f"tool '{name}' model '{label}' must declare sha256")
             if digest is not None and (
                 not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest)
             ):
@@ -431,14 +427,11 @@ def resolve_quant_tokens(tier: str, tpl: str) -> str:
 
 def _hf_pairs_for_entry(tool: str, tier: str, entry: dict) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
-    if tool == "whisper-cpp":
-        model_id = entry["id"]
-        pairs.append((WHISPER_HF_REPO, f"ggml-{model_id}.bin"))
-    elif tool in ("llama-cpp", "crispasr", "transcribe-cpp"):
+    if tool in ("llama-cpp", "crispasr"):
         pairs.append((entry["repo"], entry["file"]))
         if entry.get("mmproj_file"):
             pairs.append((entry["repo"], entry["mmproj_file"]))
-        for key in ("voice", "codec"):
+        for key in ("voice", "codec", "companion"):
             if entry.get(f"{key}_file"):
                 pairs.append((entry[f"{key}_repo"], entry[f"{key}_file"]))
         if entry.get("tts"):
@@ -450,10 +443,6 @@ def _hf_pairs_for_entry(tool: str, tier: str, entry: dict) -> list[tuple[str, st
         repo = entry["repo"]
         for key in ("lm", "enc", "dit", "vae"):
             pairs.append((repo, entry[key]))
-    elif tool == "omnivoice-cpp":
-        repo = entry["repo"]
-        pairs.append((repo, entry["model_file"]))
-        pairs.append((repo, entry["codec_file"]))
     elif tool == "stable-diffusion-cpp":
         repo = entry["repo"]
         pairs.append((repo, resolve_quant_tokens(tier, entry["file_tpl"])))

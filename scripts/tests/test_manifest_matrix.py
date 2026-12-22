@@ -45,7 +45,7 @@ class ManifestMatrixTests(unittest.TestCase):
         self.data["tools"]["llama-cpp"]["models"]["smoke"][0]["name"] += "-changed"
         after = self._hashes()
         self.assertNotEqual(after["llama-cpp"], before["llama-cpp"])
-        self.assertEqual(after["whisper-cpp"], before["whisper-cpp"])
+        self.assertEqual(after["crispasr"], before["crispasr"])
 
     def test_build_rows_carry_the_prefetch_models_hash(self) -> None:
         hashes = self._hashes()

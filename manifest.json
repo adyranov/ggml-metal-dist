@@ -26,10 +26,6 @@
       "upstream_url": "https://github.com/ggml-org/llama.cpp.git",
       "upstream_ref": "b13560"
     },
-    "whisper-cpp": {
-      "upstream_url": "https://github.com/ggml-org/whisper.cpp.git",
-      "upstream_ref": "v1.9.6"
-    },
     "stable-diffusion-cpp": {
       "upstream_url": "https://github.com/leejet/stable-diffusion.cpp.git",
       "upstream_ref": "master-1261-c6293da",
@@ -46,25 +42,11 @@
         "patches/crispasr/0002-indextts-aa-native.patch"
       ]
     },
-    "transcribe-cpp": {
-      "upstream_url": "https://github.com/handy-computer/transcribe.cpp.git",
-      "upstream_ref": "v0.6.0",
-      "patches": [
-        "patches/transcribe-cpp/0001-upstream-ggml-api-compat.patch"
-      ]
-    },
     "acestep-cpp": {
       "upstream_url": "https://github.com/ServeurpersoCom/acestep.cpp.git",
       "upstream_ref": "dea01b490beb0a58dfd6d4b8d37bfb8392236176",
       "patches": [
         "patches/acestep-cpp/0001-cmake-runtime-output-bin.patch"
-      ]
-    },
-    "omnivoice-cpp": {
-      "upstream_url": "https://github.com/ServeurpersoCom/omnivoice.cpp.git",
-      "upstream_ref": "c86095415d1b5d7983f8892799e0992a9dbce5e9",
-      "patches": [
-        "patches/omnivoice-cpp/0001-cmake-runtime-output-bin.patch"
       ]
     }
   },
@@ -287,56 +269,6 @@
             "prompt": "",
             "expect": "men",
             "license": "Apache-2.0"
-          }
-        ]
-      }
-    },
-    "whisper-cpp": {
-      "repo": "whisper-cpp",
-      "pipelines": [
-        "compile",
-        "prefetch",
-        "run",
-        "integration",
-        "performance",
-        "release"
-      ],
-      "cmake_flags": [
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DGGML_METAL=ON",
-        "-DGGML_METAL_EMBED_LIBRARY=ON",
-        "-DBUILD_SHARED_LIBS=OFF",
-        "-DWHISPER_USE_SYSTEM_GGML=OFF",
-        "-DWHISPER_SDL2=OFF",
-        "-DWHISPER_BUILD_EXAMPLES=ON",
-        "-DWHISPER_BUILD_TESTS=OFF"
-      ],
-      "install_targets": [
-        "install"
-      ],
-      "binaries": [
-        "whisper-cli",
-        "whisper-bench",
-        "whisper-server",
-        "whisper-vad-speech-segments",
-        "whisper-quantize",
-        "parakeet-cli",
-        "parakeet-quantize"
-      ],
-      "depends_on": [],
-      "models": {
-        "smoke": [
-          {
-            "name": "tiny.en",
-            "id": "tiny.en",
-            "expected": "country fellow americans"
-          }
-        ],
-        "full": [
-          {
-            "name": "large-v3-turbo",
-            "id": "large-v3-turbo",
-            "expected": "country fellow americans"
           }
         ]
       }
@@ -584,6 +516,39 @@
             "expected": "country fellow americans"
           },
           {
+            "name": "whisper-large-v3-turbo",
+            "backend": "",
+            "repo": "ggerganov/whisper.cpp",
+            "file": "ggml-large-v3-turbo.bin",
+            "expected": "country fellow americans",
+            "license": "MIT"
+          },
+          {
+            "name": "cohere-transcribe-2.0-nano",
+            "backend": "cohere_v2",
+            "repo": "cstr/cohere-transcribe-2.0-nano-GGUF",
+            "file": "cohere-transcribe-2-nano-q8_0.gguf",
+            "expected": "country fellow americans",
+            "license": "Apache-2.0"
+          },
+          {
+            "name": "nemotron-3.5-asr-streaming-0.6b",
+            "backend": "nemotron",
+            "repo": "cstr/nemotron-3.5-asr-streaming-0.6b-GGUF",
+            "file": "nemotron-3.5-asr-streaming-0.6b-q8_0.gguf",
+            "expected": "country fellow americans"
+          },
+          {
+            "name": "parakeet-tdt-0.6b-v3-diarize",
+            "backend": "parakeet",
+            "repo": "cstr/parakeet-tdt-0.6b-v3-GGUF",
+            "file": "parakeet-tdt-0.6b-v3-q4_k.gguf",
+            "expected": "speaker country fellow americans",
+            "args": "--diarize --diarize-method sortformer --diarize-model {companion}",
+            "companion_repo": "nvidia/Nemotron-3-Diarization",
+            "companion_file": "Nemotron-3-Diarization.q8_0.gguf"
+          },
+          {
             "name": "kokoro-82m",
             "repo": "cstr/kokoro-82m-GGUF",
             "file": "kokoro-82m-q8_0.gguf",
@@ -607,98 +572,6 @@
             "codec_file": "qwen3-tts-tokenizer-12hz.gguf",
             "args": "--i-have-rights",
             "license": "Apache-2.0"
-          }
-        ]
-      }
-    },
-    "transcribe-cpp": {
-      "repo": "transcribe-cpp",
-      "exclude_test_archs": [
-        "x86_64"
-      ],
-      "pipelines": [
-        "compile",
-        "prefetch",
-        "run",
-        "integration",
-        "performance",
-        "release"
-      ],
-      "cmake_flags": [
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DTRANSCRIBE_METAL=ON",
-        "-DGGML_METAL_EMBED_LIBRARY=ON",
-        "-DBUILD_SHARED_LIBS=OFF",
-        "-DTRANSCRIBE_BUILD_TESTS=OFF",
-        "-DTRANSCRIBE_BUILD_EXAMPLES=ON",
-        "-DTRANSCRIBE_BUILD_TOOLS=OFF"
-      ],
-      "install_targets": [
-        "transcribe-cli"
-      ],
-      "binaries": [
-        "transcribe-cli"
-      ],
-      "depends_on": [],
-      "models": {
-        "smoke": [
-          {
-            "name": "whisper-tiny.en",
-            "repo": "handy-computer/whisper-tiny.en-gguf",
-            "file": "whisper-tiny.en-Q8_0.gguf",
-            "sha256": "e8c9b73c06344307d8b346e07fbe93dd88d894627854bcff31523f1ce44394fa",
-            "backend": "metal",
-            "expected": "country fellow americans"
-          },
-          {
-            "name": "parakeet-tdt_ctc-110m",
-            "repo": "handy-computer/parakeet-tdt_ctc-110m-gguf",
-            "file": "parakeet-tdt_ctc-110m-Q8_0.gguf",
-            "sha256": "7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296",
-            "backend": "metal",
-            "expected": "country fellow americans"
-          }
-        ],
-        "full": [
-          {
-            "name": "cohere-transcribe-2.0",
-            "repo": "handy-computer/cohere-transcribe-2.0-gguf",
-            "file": "cohere-transcribe-2.0-Q4_K_M.gguf",
-            "sha256": "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890",
-            "backend": "metal",
-            "expected": "country fellow americans"
-          },
-          {
-            "name": "qwen3-asr-1.7b",
-            "repo": "handy-computer/qwen3-asr-1.7b-gguf",
-            "file": "Qwen3-ASR-1.7B-Q8_0.gguf",
-            "sha256": "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7",
-            "backend": "metal",
-            "expected": "country fellow americans"
-          },
-          {
-            "name": "parakeet-tdt-0.6b-v3",
-            "repo": "handy-computer/parakeet-tdt-0.6b-v3-gguf",
-            "file": "parakeet-tdt-0.6b-v3-Q8_0.gguf",
-            "sha256": "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7",
-            "backend": "metal",
-            "expected": "country fellow americans"
-          },
-          {
-            "name": "cohere-transcribe-2.0-nano",
-            "repo": "handy-computer/cohere-transcribe-2.0-nano-gguf",
-            "file": "cohere-transcribe-2.0-nano-Q8_0.gguf",
-            "sha256": "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
-            "backend": "metal",
-            "expected": "country fellow americans"
-          },
-          {
-            "name": "nemotron-3.5-asr-streaming-0.6b",
-            "repo": "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
-            "file": "nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
-            "sha256": "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c",
-            "backend": "metal",
-            "expected": "country fellow americans"
           }
         ]
       }
@@ -767,60 +640,6 @@
             "caption": "Upbeat pop rock anthem with driving electric guitars and punchy drums",
             "steps": 8,
             "duration": 60.0
-          }
-        ]
-      }
-    },
-    "omnivoice-cpp": {
-      "repo": "omnivoice-cpp",
-      "pipelines": [
-        "compile",
-        "prefetch",
-        "run",
-        "integration",
-        "performance",
-        "release"
-      ],
-      "cmake_flags": [
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DGGML_METAL=ON",
-        "-DGGML_METAL_EMBED_LIBRARY=ON",
-        "-DBUILD_SHARED_LIBS=OFF"
-      ],
-      "install_targets": [
-        "omnivoice-tts",
-        "omnivoice-codec",
-        "tts-server",
-        "quantize"
-      ],
-      "binaries": [
-        "omnivoice-tts",
-        "omnivoice-codec",
-        "tts-server",
-        "quantize"
-      ],
-      "depends_on": [],
-      "models": {
-        "smoke": [
-          {
-            "name": "omnivoice-base-Q8_0",
-            "repo": "Serveurperso/OmniVoice-GGUF",
-            "model_file": "omnivoice-base-Q8_0.gguf",
-            "codec_file": "omnivoice-tokenizer-Q8_0.gguf",
-            "lang": "English",
-            "text": "Hello world, this is a test of local text to speech.",
-            "license": "CC-BY-NC-4.0"
-          }
-        ],
-        "full": [
-          {
-            "name": "omnivoice-base-F32-codec",
-            "repo": "Serveurperso/OmniVoice-GGUF",
-            "model_file": "omnivoice-base-Q8_0.gguf",
-            "codec_file": "omnivoice-tokenizer-F32.gguf",
-            "lang": "English",
-            "text": "Hello world, this is a test of local text to speech.",
-            "license": "CC-BY-NC-4.0"
           }
         ]
       }

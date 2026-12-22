@@ -20,7 +20,7 @@ No Homebrew runtime dependencies. The web UI is embedded at build time from a co
 
 The manifest uses the default `ggml_path` (`ggml`), so source prep replaces the vendored `ServeurpersoCom/ggml` submodule with this distribution's reconciled Metal-on-Intel fork before build.
 
-**Custom ggml ops:** the Oobleck VAE relies on a fused `snake` activation and the `col2im_1d` transposed-convolution op. These (CPU + Metal kernels) live in the `adyranov/ggml` fork itself — not as per-tool patches — because they are shared by every vocoder/DAC model (see also omnivoice.cpp). On Metal the `snake` chain (`mul → sin → sqr → mul → add`) is autofused and `col2im_1d` runs as a dedicated kernel, keeping the VAE decode resident on the GPU. The only app patch is a one-line CMake tweak that emits executables into `bin/`.
+**Custom ggml ops:** the Oobleck VAE relies on a fused `snake` activation and the `col2im_1d` transposed-convolution op. These (CPU + Metal kernels) live in the `adyranov/ggml` fork itself — not as per-tool patches — because they are shared by every vocoder/DAC model. On Metal the `snake` chain (`mul → sin → sqr → mul → add`) is autofused and `col2im_1d` runs as a dedicated kernel, keeping the VAE decode resident on the GPU. The only app patch is a one-line CMake tweak that emits executables into `bin/`.
 
 ## 🧪 Validation
 

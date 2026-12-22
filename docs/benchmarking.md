@@ -87,14 +87,13 @@ Tool adapters also run standalone, against binaries you built earlier:
 | --- | --- | --- |
 | `ggml` | Operation wall time | Native `test-backend-ops` microseconds per run |
 | `llama-cpp` | Prompt and generation throughput | Native repeated `llama-bench` throughput |
-| `whisper-cpp`, `stable-diffusion-cpp`, `transcribe-cpp`, `acestep-cpp` | Encode, per-image, transcription, or pipeline time | Explicit unsupported result unless state is retained |
+| `stable-diffusion-cpp`, `acestep-cpp` | Per-image or pipeline time | Explicit unsupported result unless state is retained |
 | `crispasr` | End-to-end wall time | Verbose stage timing and realtime ratio |
-| `omnivoice-cpp` | TTS time and real-time factor | Server or persistent-process timing when available |
 
 Performance runs are not part of pull-request or release CI. Use the same physical host, and record the fork SHA, model files, GPU, and macOS version with every result.
 
 ## 📚 Related docs
 
 - [`ggml-metal-patch.md`](ggml-metal-patch.md): Metal-specific tuning controls.
-- [`llama-cpp.md`](llama-cpp.md), [`whisper-cpp.md`](whisper-cpp.md), [`stable-diffusion-cpp.md`](stable-diffusion-cpp.md): native benchmark workloads.
-- [`crispasr.md`](crispasr.md), [`transcribe-cpp.md`](transcribe-cpp.md), [`acestep-cpp.md`](acestep-cpp.md), [`omnivoice-cpp.md`](omnivoice-cpp.md): application workloads and validation inputs.
+- [`llama-cpp.md`](llama-cpp.md), [`stable-diffusion-cpp.md`](stable-diffusion-cpp.md): native benchmark workloads.
+- [`crispasr.md`](crispasr.md), [`acestep-cpp.md`](acestep-cpp.md): application workloads and validation inputs.
