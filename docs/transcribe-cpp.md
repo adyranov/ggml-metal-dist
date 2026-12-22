@@ -27,16 +27,17 @@ The manifest uses the default `ggml_path` (`ggml`): transcribe.cpp vendors ggml 
 
 ```sh
 ./scripts/dist.sh validate transcribe-cpp            # smoke: whisper-tiny.en + parakeet 110m on samples/jfk.wav
-./scripts/dist.sh validate transcribe-cpp --full     # + whisper-small.en, parakeet-tdt-0.6b-v2, cohere-transcribe-03-2026, qwen3-asr-1.7b
+./scripts/dist.sh validate transcribe-cpp --full     # + whisper-small.en, parakeet-tdt-0.6b-v2, cohere-transcribe-03-2026, cohere-transcribe-2.0, qwen3-asr-1.7b
 ```
 
 Smoke uses `samples/jfk.wav` from the cloned source tree (or set `SAMPLE=`). Every run forces `--backend metal` and asserts the effective backend is Metal — the CLI's canonical device label `backend: MTL0` — plus a transcript containing `country`, `fellow`, and `americans` (case-insensitive), confirming the kernels execute on Metal rather than silently falling back to CPU.
 
 ## 🎯 Full-tier fixtures and rationale
 
-The full tier adds two fixtures alongside the qualified Whisper and Parakeet models:
+The full tier adds three fixtures alongside the qualified Whisper and Parakeet models:
 
 - `cohere-transcribe-03-2026` (`handy-computer/cohere-transcribe-03-2026-gguf`, `cohere-transcribe-03-2026-Q8_0.gguf`, ~2.4 GB) — the audited English quality candidate.
+- `cohere-transcribe-2.0` (`handy-computer/cohere-transcribe-2.0-gguf`, `cohere-transcribe-2.0-Q4_K_M.gguf`, ~1.4 GB) — the 2.0 architecture (`cohere_v2`), a separate model family from 03-2026.
 - `qwen3-asr-1.7b` (`handy-computer/qwen3-asr-1.7b-gguf`, `qwen3-asr-1.7b-Q8_0.gguf`, ~2.1 GB) — the multilingual candidate.
 
 Both fit the target GPU memory budget alongside the existing full-tier models. These fixtures assert only the transcript on `samples/jfk.wav`; no timestamps, streaming, or diarization claims are made by them.
@@ -55,6 +56,7 @@ The qualified record covers the existing Whisper + Parakeet model set (smoke `wh
   - full — `handy-computer/whisper-small.en-gguf` `whisper-small.en-Q8_0.gguf`: `9614e6b7fda2d26018e4f268aece8ca25a83296ea0b534169a585b740bfd71ef`
   - full — `handy-computer/parakeet-tdt-0.6b-v2-gguf` `parakeet-tdt-0.6b-v2-Q8_0.gguf`: `f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa`
   - pending full — `handy-computer/cohere-transcribe-03-2026-gguf` `cohere-transcribe-03-2026-Q8_0.gguf`: `931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e`
+  - pending full — `handy-computer/cohere-transcribe-2.0-gguf` `cohere-transcribe-2.0-Q4_K_M.gguf`: `27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890`
   - pending full — `handy-computer/qwen3-asr-1.7b-gguf` `Qwen3-ASR-1.7B-Q8_0.gguf`: `9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7`
   - All resolve via the manifest Hugging Face mappings.
 - **CPU smoke:** both smoke models transcribe `jfk.wav` with the asserted transcript (`And so my fellow Americans ask not what your country can do for you …`).

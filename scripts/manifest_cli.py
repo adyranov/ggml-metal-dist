@@ -114,7 +114,10 @@ def tools_for_pipeline(data: dict, pipeline: str) -> list[str]:
 
 
 MODEL_FIELDS: dict[str, list[str]] = {
-    # "args" (optional, last) is passed to both llama-completion and llama-bench, e.g. "-ncmoe 10"
+    # "args" is passed to both the run and llama-bench, e.g. "-ncmoe 10". "mode" picks the run:
+    # empty (completion), vision (llama-mtmd-cli with "mmproj_file" on "media", a path in the
+    # llama.cpp source tree), embed, tts (llama-tts with "mmproj_file") or mtp (MTP drafting
+    # through llama-server). Only completion and mtp models are benchmarked.
     "llama-cpp": [
         "name",
         "repo",
@@ -125,6 +128,9 @@ MODEL_FIELDS: dict[str, list[str]] = {
         "prompt",
         "expect",
         "args",
+        "mode",
+        "mmproj_file",
+        "media",
     ],
     "whisper-cpp": ["name", "id", "expected"],
     "stable-diffusion-cpp": [
@@ -425,6 +431,8 @@ def _hf_pairs_for_entry(tool: str, tier: str, entry: dict) -> list[tuple[str, st
         pairs.append((WHISPER_HF_REPO, f"ggml-{model_id}.bin"))
     elif tool in ("llama-cpp", "crispasr", "transcribe-cpp"):
         pairs.append((entry["repo"], entry["file"]))
+        if entry.get("mmproj_file"):
+            pairs.append((entry["repo"], entry["mmproj_file"]))
         for key in ("voice", "codec"):
             if entry.get(f"{key}_file"):
                 pairs.append((entry[f"{key}_repo"], entry[f"{key}_file"]))

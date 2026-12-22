@@ -23,7 +23,7 @@ The manifest uses the default `ggml_path` (`ggml`), so source prep replaces Cris
 
 ```sh
 ./scripts/dist.sh validate crispasr            # smoke: whisper-tiny.en + parakeet 110M on samples/jfk.wav
-./scripts/dist.sh validate crispasr --full     # + base.en, parakeet 0.6b-v3, cohere, qwen3-asr
+./scripts/dist.sh validate crispasr --full     # + parakeet 0.6b-v3, cohere 03-2026 and 2.0, qwen3-asr
 ```
 
 Smoke uses `samples/jfk.wav` from the cloned source tree (or set `SAMPLE=`). Pass criterion: transcript contains `country`, `fellow`, and `americans` (case-insensitive).

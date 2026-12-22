@@ -15,6 +15,11 @@ parse_validate_cli "$@"
 TOOL=$(basename "$0" .sh)
 LLAMA_COMPLETION=$BIN_DIR/llama-completion
 LLAMA_BENCH=$BIN_DIR/llama-bench
+LLAMA_MTMD=$BIN_DIR/llama-mtmd-cli
+LLAMA_TTS=$BIN_DIR/llama-tts
+LLAMA_SERVER=$BIN_DIR/llama-server
+LLAMA_SERVER_PID=
+LLAMA_SERVER_PORT=
 
 NGL=${NGL:-999}
 FA=${FA:-on}
@@ -84,6 +89,153 @@ stage_model() {
         else
             harness_record fail "${label} (chat)"
         fi
+    fi
+}
+
+# Start llama-server on a free local port and wait for GET /health (large
+# offloaded models take minutes to load).
+start_llama_server() {
+    local log port i
+    log=$(_mktmp)
+    port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+    echo_cmd "$LLAMA_SERVER" "$@" --host 127.0.0.1 --port "$port"
+    "$LLAMA_SERVER" "$@" --host 127.0.0.1 --port "$port" >"$log" 2>&1 &
+    LLAMA_SERVER_PID=$!
+    LLAMA_SERVER_PORT=$port
+    for ((i = 1; i <= 300; i++)); do
+        if curl -fsS --max-time 2 "http://127.0.0.1:${port}/health" >/dev/null 2>&1; then
+            return 0
+        fi
+        kill -0 "$LLAMA_SERVER_PID" 2>/dev/null || break
+        sleep 2
+    done
+    RUN_OUTPUT=$(cat "$log")
+    _verbose_replay_log "$log"
+    stop_llama_server
+    return 1
+}
+
+stop_llama_server() {
+    if [ -n "$LLAMA_SERVER_PID" ]; then
+        kill "$LLAMA_SERVER_PID" 2>/dev/null || true
+        wait "$LLAMA_SERVER_PID" 2>/dev/null || true
+        LLAMA_SERVER_PID=
+    fi
+    LLAMA_SERVER_PORT=
+}
+
+# POST a JSON body to the running llama-server; the response lands in RUN_OUTPUT.
+llama_server_post() {
+    local path=$1 body=$2 rc=0
+    RUN_OUTPUT=$(curl -fsS --max-time 900 -X POST "http://127.0.0.1:${LLAMA_SERVER_PORT}${path}" \
+        -H 'Content-Type: application/json' -d "$body" 2>&1) || rc=$?
+    return "$rc"
+}
+
+run_vision() {
+    local label=$1 gguf=$2 mmproj=$3 media=$4 ctx=$5 np=$6 prompt=$7 expect=$8
+    shift 8
+    local common=(--no-warmup --seed 42)
+    [ "$HARNESS_VERBOSE" != 1 ] && common+=(--log-file /dev/null)
+    describe_test "${label} image description (${media##*/})" "output contains \"${expect}\""
+    run_capture "$LLAMA_MTMD" -m "$gguf" --mmproj "$mmproj" --image "$media" -ngl "$NGL" \
+        -c "$ctx" -n "$np" -fa "$FA" -t "$THREADS" "${common[@]}" --jinja -p "$prompt" "$@" </dev/null || return 1
+    keywords_present "$RUN_OUTPUT" "$expect"
+}
+
+run_tts() {
+    local label=$1 gguf=$2 mmproj=$3 prompt=$4 wav out rc=0
+    shift 4
+    wav=$(_mktmp)
+    describe_test "${label} speech synthesis" "a WAV of at least 1 s"
+    run_capture "$LLAMA_TTS" -m "$gguf" --mmproj "$mmproj" -ngl "$NGL" -t "$THREADS" \
+        -p "$prompt" -o "$wav" "$@" </dev/null || return 1
+    out=$(python3 "$DIST_ROOT/scripts/mediacheck.py" wav "$wav" --min-duration 1.0 --min-bytes 16000 2>&1) || rc=$?
+    detail "tts | ${out//$'\n'/ }"
+    return "$rc"
+}
+
+# "|"-separated sentences: the first two are paraphrases, the third is unrelated.
+run_embed() {
+    local label=$1 gguf=$2 ctx=$3 prompt=$4 body out rc=0
+    shift 4
+    describe_test "${label} embeddings through llama-server" "the paraphrase scores closer than the unrelated sentence"
+    start_llama_server -m "$gguf" -ngl "$NGL" -c "$ctx" -t "$THREADS" --embedding "$@" || return 1
+    body=$(python3 -c 'import json, sys; print(json.dumps({"input": sys.argv[1].split("|")}))' "$prompt")
+    llama_server_post /v1/embeddings "$body" || rc=$?
+    stop_llama_server
+    [ "$rc" -eq 0 ] || return "$rc"
+    out=$(printf '%s' "$RUN_OUTPUT" | python3 -c '
+import json, math, sys
+d = [e["embedding"] for e in sorted(json.load(sys.stdin)["data"], key=lambda e: e["index"])]
+def cos(a, b):
+    return sum(x * y for x, y in zip(a, b)) / math.sqrt(sum(x * x for x in a) * sum(y * y for y in b))
+near, far = cos(d[0], d[1]), cos(d[0], d[2])
+print(f"dim={len(d[0])} near={near:.3f} far={far:.3f}")
+sys.exit(0 if all(math.isfinite(v) for e in d for v in e) and near > far else 1)
+' 2>&1) || rc=$?
+    detail "embed | ${out//$'\n'/ }"
+    return "$rc"
+}
+
+# Multi-token prediction: the model's own MTP head drafts, the main model verifies.
+run_mtp() {
+    local label=$1 gguf=$2 ctx=$3 np=$4 prompt=$5 expect=$6 body out rc=0
+    shift 6
+    describe_test "${label} chat with MTP drafting through llama-server" \
+        "draft tokens accepted${expect:+, output contains \"${expect}\"}"
+    start_llama_server -m "$gguf" -ngl "$NGL" -c "$ctx" -fa "$FA" -t "$THREADS" \
+        --spec-type draft-mtp --spec-draft-n-max 2 "$@" || return 1
+    body=$(python3 -c 'import json, sys; print(json.dumps({"messages": [{"role": "user", "content": sys.argv[1]}], "max_tokens": int(sys.argv[2]), "seed": 42}))' "$prompt" "$np")
+    llama_server_post /v1/chat/completions "$body" || rc=$?
+    stop_llama_server
+    [ "$rc" -eq 0 ] || return "$rc"
+    out=$(printf '%s' "$RUN_OUTPUT" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+t = r.get("timings", {})
+drafted, accepted, tps = t.get("draft_n", 0), t.get("draft_n_accepted", 0), t.get("predicted_per_second", 0)
+print(f"draft_n={drafted} accepted={accepted} tg={tps:.1f} t/s")
+print(r["choices"][0]["message"].get("content") or "")
+sys.exit(0 if accepted > 0 else 1)
+' 2>&1) || rc=$?
+    detail "mtp | ${out%%$'\n'*}"
+    [ "$rc" -eq 0 ] || return "$rc"
+    [ -z "$expect" ] || keywords_present "$out" "$expect"
+}
+
+stage_mode() {
+    local mode=$1 label=$2 repo=$3 pat=$4 mmproj=$5 media=$6 ctx=$7 np=$8 prompt=$9 expect=${10}
+    shift 10
+    local gguf mmproj_path="" ok=0
+    phase "Model: ${label}"
+    detail "model | ${repo}"
+    if ! resolve_hf_gguf "$repo" "$pat"; then
+        harness_record fail "${label} (download)"
+        return 0
+    fi
+    gguf=$GGUF_PATH
+    if [ -n "$mmproj" ]; then
+        if ! resolve_hf_gguf "$repo" "$mmproj"; then
+            harness_record fail "${label} (mmproj download)"
+            return 0
+        fi
+        mmproj_path=$GGUF_PATH
+    fi
+    if [ "$mode" = vision ] && [ ! -f "${SRC_DIR:-}/$media" ]; then
+        SRC_DIR=$(ensure_source_tree "$TOOL" "$REF")
+    fi
+    case "$mode" in
+        vision) run_vision "$label" "$gguf" "$mmproj_path" "$SRC_DIR/$media" "$ctx" "$np" "$prompt" "$expect" "$@" && ok=1 ;;
+        tts) run_tts "$label" "$gguf" "$mmproj_path" "$prompt" "$@" && ok=1 ;;
+        embed) run_embed "$label" "$gguf" "$ctx" "$prompt" "$@" && ok=1 ;;
+        mtp) run_mtp "$label" "$gguf" "$ctx" "$np" "$prompt" "$expect" "$@" && ok=1 ;;
+        *) die "unknown llama-cpp model mode: ${mode}" ;;
+    esac
+    if [ "$ok" = 1 ]; then
+        harness_record pass "${label} [${mode}]"
+    else
+        harness_record fail "${label} (${mode})"
     fi
 }
 
@@ -185,9 +337,10 @@ bench_llama() {
     bench_preamble "$TOOL" "$RUN_BUILD"
     [ -x "$LLAMA_BENCH" ] || die "llama-bench not found at $LLAMA_BENCH"
 
-    while IFS=$'\t' read -r label repo pat samplers ctx np prompt expect args; do
+    while IFS=$'\037' read -r label repo pat samplers ctx np prompt expect args mode _; do
         [ -n "$label" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$label" ] || continue
+        case "$mode" in vision | tts | embed) continue ;; *) ;; esac
         phase "Bench: ${label}"
         detail "model | ${repo}"
         if ! resolve_hf_gguf "$repo" "$pat"; then
@@ -205,7 +358,7 @@ bench_llama() {
             # shellcheck disable=SC2086
             bench_llama_cold "$label" "$GGUF_PATH" "$runs" $args
         fi
-    done < <(manifest_models "$TOOL" "$MODEL_TIER")
+    done < <(manifest_models "$TOOL" "$MODEL_TIER" | tr '\t' '\037')
 
     repo_ref=$(tool_source_ref "$TOOL" "$REF")
     bench_emit "$TOOL" "$repo_ref"
@@ -216,12 +369,18 @@ run_llama() {
     harness_preamble "$TOOL" "$MODEL_TIER" "$RUN_BUILD"
     [ -x "$LLAMA_COMPLETION" ] || die "llama-completion not found at $LLAMA_COMPLETION"
 
-    while IFS=$'\t' read -r label repo pat samplers ctx np prompt expect args; do
+    # empty fields must keep their place, and TAB is an IFS whitespace character that read collapses
+    while IFS=$'\037' read -r label repo pat samplers ctx np prompt expect args mode mmproj media; do
         [ -n "$label" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$label" ] || continue
-        # shellcheck disable=SC2086
-        stage_model "$label" "$repo" "$pat" "$ctx" "$np" "$prompt" "$expect" $samplers $args
-    done < <(manifest_models "$TOOL" "$MODEL_TIER")
+        if [ -n "$mode" ]; then
+            # shellcheck disable=SC2086
+            stage_mode "$mode" "$label" "$repo" "$pat" "$mmproj" "$media" "$ctx" "$np" "$prompt" "$expect" $samplers $args
+        else
+            # shellcheck disable=SC2086
+            stage_model "$label" "$repo" "$pat" "$ctx" "$np" "$prompt" "$expect" $samplers $args
+        fi
+    done < <(manifest_models "$TOOL" "$MODEL_TIER" | tr '\t' '\037')
 
     harness_summary
 }

@@ -70,7 +70,14 @@ bench_ggml() {
         ops=(ALL)
     fi
 
-    for op in "${ops[@]}"; do
+    # test-backend-ops perf hangs some discrete GPUs on Intel Macs and takes the
+    # machine down with it; llama-cpp's benchmark covers the same kernels there.
+    if [ "$(uname -m)" = x86_64 ] && [ "${GGML_OPS_PERF:-0}" != 1 ]; then
+        bench_warn "test-backend-ops perf skipped on x86_64 (set GGML_OPS_PERF=1 to force)"
+        ops=()
+    fi
+
+    for op in ${ops[@]+"${ops[@]}"}; do
         phase "Bench: ${op}"
         for ((i = 0; i < warmups; i++)); do
             args=("$TEST_OPS" perf)

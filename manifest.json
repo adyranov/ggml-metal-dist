@@ -151,6 +151,20 @@
             "n_predict": 64,
             "prompt": "Hi! In one short sentence, what is the capital of France?",
             "expect": "paris"
+          },
+          {
+            "name": "Phonon-31M-TTS",
+            "mode": "tts",
+            "repo": "ggml-org/phonon-31m-en-GGUF",
+            "file": "phonon-31m-en-Q8_0.gguf",
+            "mmproj_file": "mmproj-phonon-31m-en-F32.gguf",
+            "samplers": "",
+            "ctx": 0,
+            "n_predict": 0,
+            "prompt": "The quick brown fox jumps over the lazy dog.",
+            "expect": "",
+            "args": "--tts-voice default",
+            "license": "Apache-2.0"
           }
         ],
         "full": [
@@ -175,14 +189,52 @@
             "expect": ""
           },
           {
-            "name": "DeepSeek-Coder-V2-Lite-Instruct",
-            "repo": "bartowski/DeepSeek-Coder-V2-Lite-Instruct-GGUF",
-            "file": "*[Qq]4_[Kk]_[Mm]*.gguf",
+            "name": "Nanbeige4.3-3B",
+            "repo": "Nanbeige/Nanbeige4.3-3B-GGUF",
+            "file": "Nanbeige4.3-3B-Q4_K_M.gguf",
+            "samplers": "--temp 0.6 --top-p 0.95 --min-p 0",
+            "ctx": 4096,
+            "n_predict": 1024,
+            "prompt": "What is 17 * 23? Reply with the number only.",
+            "expect": "391",
+            "license": "Apache-2.0"
+          },
+          {
+            "name": "MiniCPM5-15B-A2.5B",
+            "repo": "openbmb/MiniCPM5-15B-A2.5B-GGUF",
+            "file": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
             "samplers": "--temp 0.6 --top-p 0.95 --min-p 0",
             "ctx": 4096,
             "n_predict": 320,
             "prompt": "List three trade-offs between consistency and availability in a distributed store.",
-            "expect": ""
+            "expect": "",
+            "license": "Apache-2.0"
+          },
+          {
+            "name": "Gemma-4-E4B-it-vision",
+            "mode": "vision",
+            "repo": "ggml-org/gemma-4-E4B-it-GGUF",
+            "file": "gemma-4-E4B-it-Q4_0.gguf",
+            "mmproj_file": "mmproj-gemma-4-E4B-it-Q8_0.gguf",
+            "media": "tools/mtmd/test-1.jpeg",
+            "samplers": "--temp 0",
+            "ctx": 4096,
+            "n_predict": 512,
+            "prompt": "What is the main headline of this newspaper?",
+            "expect": "moon"
+          },
+          {
+            "name": "Qwen3-Embedding-0.6B",
+            "mode": "embed",
+            "repo": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+            "file": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+            "samplers": "",
+            "ctx": 2048,
+            "n_predict": 0,
+            "prompt": "A cat is sleeping on the sofa.|A kitten naps on the couch.|Interest rates rose by half a percent.",
+            "expect": "",
+            "args": "--pooling last",
+            "license": "Apache-2.0"
           },
           {
             "name": "Qwen4-35B-A3B",
@@ -194,7 +246,8 @@
             "prompt": "Write a Python function nth_fibonacci(n) using memoization.",
             "expect": "def",
             "args": "-ncmoe 10",
-            "license": "Apache-2.0"
+            "license": "Apache-2.0",
+            "mode": "mtp"
           }
         ]
       }
@@ -441,13 +494,6 @@
         ],
         "full": [
           {
-            "name": "whisper-base.en",
-            "backend": "",
-            "repo": "ggerganov/whisper.cpp",
-            "file": "ggml-base.en.bin",
-            "expected": "country fellow americans"
-          },
-          {
             "name": "parakeet-tdt-0.6b-v3",
             "backend": "parakeet",
             "repo": "cstr/parakeet-tdt-0.6b-v3-GGUF",
@@ -460,6 +506,14 @@
             "repo": "cstr/cohere-transcribe-03-2026-GGUF",
             "file": "cohere-transcribe-q5_0.gguf",
             "expected": "country fellow americans"
+          },
+          {
+            "name": "cohere-transcribe-2.0",
+            "backend": "cohere_v2",
+            "repo": "cstr/cohere-transcribe-2.0-GGUF",
+            "file": "cohere-transcribe-2-q4_k.gguf",
+            "expected": "country fellow americans",
+            "license": "Apache-2.0"
           },
           {
             "name": "qwen3-asr-0.6b",
@@ -566,6 +620,14 @@
             "repo": "handy-computer/cohere-transcribe-03-2026-gguf",
             "file": "cohere-transcribe-03-2026-Q8_0.gguf",
             "sha256": "931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e",
+            "backend": "metal",
+            "expected": "country fellow americans"
+          },
+          {
+            "name": "cohere-transcribe-2.0",
+            "repo": "handy-computer/cohere-transcribe-2.0-gguf",
+            "file": "cohere-transcribe-2.0-Q4_K_M.gguf",
+            "sha256": "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890",
             "backend": "metal",
             "expected": "country fellow americans"
           },
