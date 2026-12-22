@@ -429,6 +429,33 @@
                 "file": "Qwen3VL-8B-Instruct-Q4_K_M.gguf"
               }
             ]
+          },
+          {
+            "name": "wan2.2-ti2v-5b",
+            "family": "wan",
+            "repo": "QuantStack/Wan2.2-TI2V-5B-GGUF",
+            "file_tpl": "Wan2.2-TI2V-5B-Q4_K_M.gguf",
+            "steps": 20,
+            "cfg": 6.0,
+            "neg": false,
+            "prompt": "A cat walking on green grass on a sunny day.",
+            "width": 704,
+            "height": 416,
+            "min_bytes": 10000,
+            "args": "-M vid_gen --video-frames 17 --fps 16 --sampling-method euler --flow-shift 3",
+            "license": "Apache-2.0",
+            "encoders": [
+              {
+                "flag": "vae",
+                "repo": "QuantStack/Wan2.2-TI2V-5B-GGUF",
+                "file": "VAE/Wan2.2_VAE.safetensors"
+              },
+              {
+                "flag": "t5xxl",
+                "repo": "city96/umt5-xxl-encoder-gguf",
+                "file": "umt5-xxl-encoder-Q4_K_M.gguf"
+              }
+            ]
           }
         ]
       }

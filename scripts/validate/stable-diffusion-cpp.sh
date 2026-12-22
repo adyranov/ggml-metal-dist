@@ -45,6 +45,22 @@ family_args() {
     printf '%s' "${args[*]:-}"
 }
 
+# Output path for sd-cli -o (SD_OUT) and the PNG to check (SD_CHECK): video models
+# (-M vid_gen) write a numbered frame sequence and the first frame is checked.
+sd_out_paths() {
+    local base=$1 sd_args=$2
+    case " ${sd_args} " in
+        *" vid_gen "*)
+            SD_OUT="${base}_%03d.png"
+            SD_CHECK="${base}_000.png"
+            ;;
+        *)
+            SD_OUT="${base}.png"
+            SD_CHECK=$SD_OUT
+            ;;
+    esac
+}
+
 parse_sd_sampling_s() {
     local parsed wall=$1
     parsed=$(printf '%s\n' "$RUN_OUTPUT" | awk '
@@ -102,7 +118,8 @@ bench_sd() {
             bench_row "$name" "s/image" "n/a" "s" "$mode"
             continue
         fi
-        out="$OUT_DIR/$name-bench.png"
+        sd_out_paths "$OUT_DIR/$name-bench" "$sd_args"
+        out=$SD_CHECK
         args=()
         if [ -z "$extra" ]; then
             args+=(--model "$diff_path")
@@ -115,7 +132,7 @@ bench_sd() {
         args+=( $sd_args )
         [ "$neg" = 1 ] && args+=( -n "$NEGATIVE" )
         args+=( --cfg-scale "$cfg" --steps "$steps" )
-        args+=( --offload-to-cpu --diffusion-fa --vae-tiling -t "$THREADS" --seed 42 -o "$out" -v )
+        args+=( --offload-to-cpu --diffusion-fa --vae-tiling -t "$THREADS" --seed 42 -o "$SD_OUT" -v )
         if [ "$mode" = warm ]; then
             bench_warm_unsupported "$name"
             continue
@@ -149,7 +166,8 @@ run_sd() {
     local name=$1 family=$2 steps=$3 cfg=$4 neg=$5 prompt=$6 w=$7 h=$8 min_bytes=$9 sd_args=${10}
     shift 10
     local out_png log rc=0
-    out_png="$ARTIFACTS_DIR/${name}.png"
+    sd_out_paths "$ARTIFACTS_DIR/${name}" "$sd_args"
+    out_png=$SD_CHECK
     log=$(_mktmp)
 
     describe_test "txt2img ${family} (${w}x${h}, ${steps} steps)" "valid PNG, > ${min_bytes}B"
@@ -162,7 +180,7 @@ run_sd() {
         args+=(--diffusion-model "$GGUF_PATH")
     fi
     args+=(-p "$prompt" -W "$w" -H "$h"
-        --steps "$steps" --cfg-scale "$cfg" -o "$out_png" -v
+        --steps "$steps" --cfg-scale "$cfg" -o "$SD_OUT" -v
         --offload-to-cpu --diffusion-fa --vae-tiling -t "$THREADS" --seed 42 "$@")
     # shellcheck disable=SC2206
     args+=( $sd_args )
