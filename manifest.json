@@ -132,11 +132,8 @@
         "llama-perplexity",
         "llama-tokenize",
         "llama-tts",
-        "llama-export-lora",
-        "llama-cvector-generator",
         "llama-batched-bench",
         "llama-fit-params",
-        "llama-results",
         "ggml-metal-tuning"
       ],
       "depends_on": [],
@@ -248,6 +245,48 @@
             "args": "-ncmoe 10",
             "license": "Apache-2.0",
             "mode": "mtp"
+          },
+          {
+            "name": "Qwen3-TTS-1.7B",
+            "mode": "tts",
+            "repo": "ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF",
+            "file": "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf",
+            "mmproj_file": "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf",
+            "samplers": "",
+            "ctx": 0,
+            "n_predict": 0,
+            "prompt": "The quick brown fox jumps over the lazy dog.",
+            "expect": "quick brown fox",
+            "args": "--tts-lang en --seed 42",
+            "license": "Apache-2.0"
+          },
+          {
+            "name": "ZONOS3-Mini",
+            "mode": "tts",
+            "repo": "ggml-org/ZONOS3-Mini-GGUF",
+            "file": "ZONOS3-Mini-Q8_0.gguf",
+            "mmproj_file": "mmproj-ZONOS3-Mini-F32.gguf",
+            "samplers": "",
+            "ctx": 0,
+            "n_predict": 0,
+            "prompt": "The quick brown fox jumps over the lazy dog.",
+            "expect": "quick brown fox",
+            "args": "--seed 42",
+            "license": "Apache-2.0"
+          },
+          {
+            "name": "Qwen3-ASR-1.7B",
+            "mode": "asr",
+            "repo": "ggml-org/Qwen3-ASR-1.7B-GGUF",
+            "file": "Qwen3-ASR-1.7B-Q8_0.gguf",
+            "mmproj_file": "mmproj-Qwen3-ASR-1.7B-Q8_0.gguf",
+            "media": "tools/mtmd/test-2.mp3",
+            "samplers": "--temp 0",
+            "ctx": 4096,
+            "n_predict": 256,
+            "prompt": "",
+            "expect": "men",
+            "license": "Apache-2.0"
           }
         ]
       }
@@ -322,7 +361,8 @@
         "-DBUILD_SHARED_LIBS=OFF",
         "-DSD_BUILD_SHARED_LIBS=OFF",
         "-DSD_BUILD_SHARED_GGML_LIB=OFF",
-        "-DSD_BUILD_SERVER=OFF",
+        "-DSD_BUILD_SERVER=ON",
+        "-DSD_SERVER_BUILD_FRONTEND=OFF",
         "-DSD_OPENSSL=OFF",
         "-DSD_BUILD_PCH=OFF",
         "-DSD_USE_SYSTEM_GGML=OFF"
@@ -331,7 +371,8 @@
         "install"
       ],
       "binaries": [
-        "sd-cli"
+        "sd-cli",
+        "sd-server"
       ],
       "depends_on": [],
       "models": {
@@ -528,13 +569,6 @@
             "expected": "country fellow americans"
           },
           {
-            "name": "cohere-transcribe-03-2026",
-            "backend": "cohere",
-            "repo": "cstr/cohere-transcribe-03-2026-GGUF",
-            "file": "cohere-transcribe-q5_0.gguf",
-            "expected": "country fellow americans"
-          },
-          {
             "name": "cohere-transcribe-2.0",
             "backend": "cohere_v2",
             "repo": "cstr/cohere-transcribe-2.0-GGUF",
@@ -627,30 +661,6 @@
         ],
         "full": [
           {
-            "name": "whisper-small.en",
-            "repo": "handy-computer/whisper-small.en-gguf",
-            "file": "whisper-small.en-Q8_0.gguf",
-            "sha256": "9614e6b7fda2d26018e4f268aece8ca25a83296ea0b534169a585b740bfd71ef",
-            "backend": "metal",
-            "expected": "country fellow americans"
-          },
-          {
-            "name": "parakeet-tdt-0.6b-v2",
-            "repo": "handy-computer/parakeet-tdt-0.6b-v2-gguf",
-            "file": "parakeet-tdt-0.6b-v2-Q8_0.gguf",
-            "sha256": "f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa",
-            "backend": "metal",
-            "expected": "country fellow americans"
-          },
-          {
-            "name": "cohere-transcribe-03-2026",
-            "repo": "handy-computer/cohere-transcribe-03-2026-gguf",
-            "file": "cohere-transcribe-03-2026-Q8_0.gguf",
-            "sha256": "931916663432fd895423a4291a8400221802b288967ca2d435fc5e3141c9e71e",
-            "backend": "metal",
-            "expected": "country fellow americans"
-          },
-          {
             "name": "cohere-transcribe-2.0",
             "repo": "handy-computer/cohere-transcribe-2.0-gguf",
             "file": "cohere-transcribe-2.0-Q4_K_M.gguf",
@@ -663,6 +673,30 @@
             "repo": "handy-computer/qwen3-asr-1.7b-gguf",
             "file": "Qwen3-ASR-1.7B-Q8_0.gguf",
             "sha256": "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7",
+            "backend": "metal",
+            "expected": "country fellow americans"
+          },
+          {
+            "name": "parakeet-tdt-0.6b-v3",
+            "repo": "handy-computer/parakeet-tdt-0.6b-v3-gguf",
+            "file": "parakeet-tdt-0.6b-v3-Q8_0.gguf",
+            "sha256": "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7",
+            "backend": "metal",
+            "expected": "country fellow americans"
+          },
+          {
+            "name": "cohere-transcribe-2.0-nano",
+            "repo": "handy-computer/cohere-transcribe-2.0-nano-gguf",
+            "file": "cohere-transcribe-2.0-nano-Q8_0.gguf",
+            "sha256": "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+            "backend": "metal",
+            "expected": "country fellow americans"
+          },
+          {
+            "name": "nemotron-3.5-asr-streaming-0.6b",
+            "repo": "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
+            "file": "nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
+            "sha256": "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c",
             "backend": "metal",
             "expected": "country fellow americans"
           }

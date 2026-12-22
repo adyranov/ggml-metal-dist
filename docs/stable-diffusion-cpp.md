@@ -4,7 +4,8 @@ Metal-enabled [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.
 
 ## 📦 Shipped binaries
 
-`sd-cli` (primary CLI for image generation)
+`sd-cli` (primary CLI for image generation), `sd-server` (HTTP API with OpenAI-compatible
+`/v1/images/generations`; built without its web frontend, which needs pnpm at build time)
 
 ## 🧪 Validation
 

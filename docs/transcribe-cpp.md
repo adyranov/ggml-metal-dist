@@ -27,20 +27,22 @@ The manifest uses the default `ggml_path` (`ggml`): transcribe.cpp vendors ggml 
 
 ```sh
 ./scripts/dist.sh validate transcribe-cpp            # smoke: whisper-tiny.en + parakeet 110m on samples/jfk.wav
-./scripts/dist.sh validate transcribe-cpp --full     # + whisper-small.en, parakeet-tdt-0.6b-v2, cohere-transcribe-03-2026, cohere-transcribe-2.0, qwen3-asr-1.7b
+./scripts/dist.sh validate transcribe-cpp --full     # + cohere-transcribe-2.0, qwen3-asr-1.7b, parakeet-tdt-0.6b-v3, cohere-transcribe-2.0-nano, nemotron-3.5-asr-streaming-0.6b
 ```
 
 Smoke uses `samples/jfk.wav` from the cloned source tree (or set `SAMPLE=`). Every run forces `--backend metal` and asserts the effective backend is Metal — the CLI's canonical device label `backend: MTL0` — plus a transcript containing `country`, `fellow`, and `americans` (case-insensitive), confirming the kernels execute on Metal rather than silently falling back to CPU.
 
 ## 🎯 Full-tier fixtures and rationale
 
-The full tier adds three fixtures alongside the qualified Whisper and Parakeet models:
+The full tier covers the models on the accuracy/speed front of the Open ASR Leaderboard that fit the GPU:
 
-- `cohere-transcribe-03-2026` (`handy-computer/cohere-transcribe-03-2026-gguf`, `cohere-transcribe-03-2026-Q8_0.gguf`, ~2.4 GB) — the audited English quality candidate.
-- `cohere-transcribe-2.0` (`handy-computer/cohere-transcribe-2.0-gguf`, `cohere-transcribe-2.0-Q4_K_M.gguf`, ~1.4 GB) — the 2.0 architecture (`cohere_v2`), a separate model family from 03-2026.
-- `qwen3-asr-1.7b` (`handy-computer/qwen3-asr-1.7b-gguf`, `qwen3-asr-1.7b-Q8_0.gguf`, ~2.1 GB) — the multilingual candidate.
+- `cohere-transcribe-2.0` (`handy-computer/cohere-transcribe-2.0-gguf`, `cohere-transcribe-2.0-Q4_K_M.gguf`, ~1.4 GB) — the most accurate open model, English and 13 other languages.
+- `cohere-transcribe-2.0-nano` (`handy-computer/cohere-transcribe-2.0-nano-gguf`, `cohere-transcribe-2.0-nano-Q8_0.gguf`, ~0.5 GB) — the fast 450M variant of the same family.
+- `parakeet-tdt-0.6b-v3` (`handy-computer/parakeet-tdt-0.6b-v3-gguf`, `parakeet-tdt-0.6b-v3-Q8_0.gguf`, ~0.7 GB) — fast, 25 European languages.
+- `qwen3-asr-1.7b` (`handy-computer/qwen3-asr-1.7b-gguf`, `qwen3-asr-1.7b-Q8_0.gguf`, ~2.1 GB) — 30 languages, takes a prompt.
+- `nemotron-3.5-asr-streaming-0.6b` (`handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf`, `nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf`, ~0.75 GB) — the streaming model for live transcription.
 
-Both fit the target GPU memory budget alongside the existing full-tier models. These fixtures assert only the transcript on `samples/jfk.wav`; no timestamps, streaming, or diarization claims are made by them.
+These fixtures assert only the transcript on `samples/jfk.wav`; no timestamps, streaming, or diarization claims are made by them.
 
 ## 🧾 Qualification record (U1, 2026-08-07)
 

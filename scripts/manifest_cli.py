@@ -35,6 +35,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 WHISPER_HF_REPO = "ggerganov/whisper.cpp"
 TTS_CHECK_ASR_FILE = "ggml-base.en.bin"
+# llama-cpp transcribes its TTS output with its own ASR model (TTS_CHECK_* in validate/llama-cpp.sh)
+LLAMA_TTS_CHECK_REPO = "ggml-org/Qwen3-ASR-0.6B-GGUF"
+LLAMA_TTS_CHECK_FILES = ("Qwen3-ASR-0.6B-Q8_0.gguf", "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf")
 
 
 def manifest_path() -> Path:
@@ -116,8 +119,10 @@ def tools_for_pipeline(data: dict, pipeline: str) -> list[str]:
 MODEL_FIELDS: dict[str, list[str]] = {
     # "args" is passed to both the run and llama-bench, e.g. "-ncmoe 10". "mode" picks the run:
     # empty (completion), vision (llama-mtmd-cli with "mmproj_file" on "media", a path in the
-    # llama.cpp source tree), embed, tts (llama-tts with "mmproj_file") or mtp (MTP drafting
-    # through llama-server). Only completion and mtp models are benchmarked.
+    # llama.cpp source tree), embed, tts (llama-tts with "mmproj_file"; a non-empty "expect" is
+    # checked on the transcribed output), asr ("media" through llama-server's
+    # /v1/audio/transcriptions) or mtp (MTP drafting through llama-server). Only completion and
+    # mtp models are benchmarked.
     "llama-cpp": [
         "name",
         "repo",
@@ -439,6 +444,8 @@ def _hf_pairs_for_entry(tool: str, tier: str, entry: dict) -> list[tuple[str, st
         if entry.get("tts"):
             # the spoken output is transcribed back with this model
             pairs.append((WHISPER_HF_REPO, TTS_CHECK_ASR_FILE))
+        if tool == "llama-cpp" and entry.get("mode") == "tts" and entry.get("expect"):
+            pairs.extend((LLAMA_TTS_CHECK_REPO, f) for f in LLAMA_TTS_CHECK_FILES)
     elif tool == "acestep-cpp":
         repo = entry["repo"]
         for key in ("lm", "enc", "dit", "vae"):

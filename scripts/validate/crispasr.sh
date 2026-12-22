@@ -93,7 +93,8 @@ run_crispasr() {
     detail "crispasr | sample ${SAMPLE}"
     [ -f "$SAMPLE" ] || die "sample not found: $SAMPLE (set SAMPLE= or clone source)"
 
-    while IFS=$'\t' read -r name repo file expected backend tts voice_repo voice_file codec_repo codec_file extra; do
+    # empty fields must keep their place, and TAB is an IFS whitespace character that read collapses
+    while IFS=$'\037' read -r name repo file expected backend tts voice_repo voice_file codec_repo codec_file extra; do
         [ -n "$name" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
         phase "Model: ${name}"
@@ -128,7 +129,7 @@ run_crispasr() {
         else
             harness_record fail "${name} (transcribe)"
         fi
-    done < <(manifest_models "$TOOL" "$MODEL_TIER")
+    done < <(manifest_models "$TOOL" "$MODEL_TIER" | tr '\t' '\037')
 
     harness_summary
 }
@@ -249,7 +250,7 @@ bench_crispasr() {
     detail "crispasr | sample ${SAMPLE}"
     [ -f "$SAMPLE" ] || die "sample not found: $SAMPLE (set SAMPLE= or clone source)"
 
-    while IFS=$'\t' read -r name repo file expected backend tts _; do
+    while IFS=$'\037' read -r name repo file expected backend tts _; do
         [ -n "$name" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
         # shortcut: the benchmark covers transcription only; TTS entries are skipped
@@ -262,7 +263,7 @@ bench_crispasr() {
             continue
         fi
         bench_crispasr_model "$name" "$HF_FILE" "$backend"
-    done < <(manifest_models "$TOOL" "$MODEL_TIER")
+    done < <(manifest_models "$TOOL" "$MODEL_TIER" | tr '\t' '\037')
 
     repo_ref=$(tool_source_ref "$TOOL" "$REF")
     bench_emit "$TOOL" "$repo_ref"

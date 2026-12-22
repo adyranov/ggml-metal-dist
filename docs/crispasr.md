@@ -6,10 +6,10 @@ Metal-enabled [CrispASR](https://github.com/CrispStrobe/CrispASR) — a whisper.
 
 | Binary | Purpose |
 | --- | --- |
-| `crispasr` | Unified ASR CLI (whisper, parakeet, canary, cohere, qwen3, …) |
+| `crispasr` | Unified ASR and TTS CLI (whisper, parakeet, canary, cohere, qwen3, kokoro, …); `crispasr --server` serves the OpenAI-compatible `/v1/audio/transcriptions` and `/v1/audio/speech` |
 | `crispasr-quantize` | Model-agnostic GGUF re-quantization |
 
-Server mode, streaming (`--mic`), and `crispasr-diff` are not in the release package yet.
+Streaming (`--mic`) and `crispasr-diff` are not in the release package yet.
 
 ## 🧱 Runtime dependencies
 
@@ -23,7 +23,7 @@ The manifest uses the default `ggml_path` (`ggml`), so source prep replaces Cris
 
 ```sh
 ./scripts/dist.sh validate crispasr            # smoke: whisper-tiny.en + parakeet 110M on samples/jfk.wav
-./scripts/dist.sh validate crispasr --full     # + parakeet 0.6b-v3, cohere 03-2026 and 2.0, qwen3-asr
+./scripts/dist.sh validate crispasr --full     # + parakeet 0.6b-v3, cohere 2.0, qwen3-asr
 ```
 
 Smoke uses `samples/jfk.wav` from the cloned source tree (or set `SAMPLE=`). Pass criterion: transcript contains `country`, `fellow`, and `americans` (case-insensitive).

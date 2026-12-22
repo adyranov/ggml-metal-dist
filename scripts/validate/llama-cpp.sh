@@ -20,6 +20,10 @@ LLAMA_TTS=$BIN_DIR/llama-tts
 LLAMA_SERVER=$BIN_DIR/llama-server
 LLAMA_SERVER_PID=
 LLAMA_SERVER_PORT=
+# TTS output with an "expect" is transcribed back with this model (LLAMA_TTS_CHECK_* in manifest_cli.py)
+TTS_CHECK_REPO="ggml-org/Qwen3-ASR-0.6B-GGUF"
+TTS_CHECK_FILE="Qwen3-ASR-0.6B-Q8_0.gguf"
+TTS_CHECK_MMPROJ="mmproj-Qwen3-ASR-0.6B-Q8_0.gguf"
 
 NGL=${NGL:-999}
 FA=${FA:-on}
@@ -144,15 +148,38 @@ run_vision() {
 }
 
 run_tts() {
-    local label=$1 gguf=$2 mmproj=$3 prompt=$4 wav out rc=0
-    shift 4
-    wav=$(_mktmp)
-    describe_test "${label} speech synthesis" "a WAV of at least 1 s"
+    local label=$1 gguf=$2 mmproj=$3 prompt=$4 expect=$5 wav out asr rc=0
+    shift 5
+    wav="$(_mktmp).wav"
+    _TMPFILES+=("$wav")
+    describe_test "${label} speech synthesis" "a WAV of at least 1 s${expect:+ that transcribes to \"${expect}\"}"
     run_capture "$LLAMA_TTS" -m "$gguf" --mmproj "$mmproj" -ngl "$NGL" -t "$THREADS" \
         -p "$prompt" -o "$wav" "$@" </dev/null || return 1
     out=$(python3 "$DIST_ROOT/scripts/mediacheck.py" wav "$wav" --min-duration 1.0 --min-bytes 16000 2>&1) || rc=$?
     detail "tts | ${out//$'\n'/ }"
-    return "$rc"
+    [ "$rc" -eq 0 ] || return "$rc"
+    [ -n "$expect" ] || return 0
+    # noise or silence from a broken kernel passes the duration check but not the transcript
+    resolve_hf_gguf "$TTS_CHECK_REPO" "$TTS_CHECK_FILE" || return 1
+    asr=$GGUF_PATH
+    resolve_hf_gguf "$TTS_CHECK_REPO" "$TTS_CHECK_MMPROJ" || return 1
+    run_asr "${label} roundtrip" "$asr" "$GGUF_PATH" "$wav" 4096 "$expect" --temp 0
+}
+
+# Transcribe through llama-server's OpenAI-compatible /v1/audio/transcriptions.
+run_asr() {
+    local label=$1 gguf=$2 mmproj=$3 media=$4 ctx=$5 expect=$6 rc=0
+    shift 6
+    describe_test "${label} transcription of ${media##*/} through llama-server" "transcript contains \"${expect}\""
+    start_llama_server -m "$gguf" --mmproj "$mmproj" -ngl "$NGL" -c "$ctx" -fa "$FA" -t "$THREADS" "$@" || return 1
+    RUN_OUTPUT=$(curl -fsS --max-time 900 "http://127.0.0.1:${LLAMA_SERVER_PORT}/v1/audio/transcriptions" \
+        -F "file=@${media}" --form-string model=asr 2>&1) || rc=$?
+    stop_llama_server
+    [ "$rc" -eq 0 ] || { detail "asr | ${RUN_OUTPUT//$'\n'/ }"; return "$rc"; }
+    RUN_OUTPUT=$(printf '%s' "$RUN_OUTPUT" | python3 -c 'import json, sys; print(json.load(sys.stdin)["text"])' 2>&1) || rc=$?
+    detail "asr | ${RUN_OUTPUT//$'\n'/ }"
+    [ "$rc" -eq 0 ] || return "$rc"
+    keywords_present "$RUN_OUTPUT" "$expect"
 }
 
 # "|"-separated sentences: the first two are paraphrases, the third is unrelated.
@@ -222,12 +249,13 @@ stage_mode() {
         fi
         mmproj_path=$GGUF_PATH
     fi
-    if [ "$mode" = vision ] && [ ! -f "${SRC_DIR:-}/$media" ]; then
+    if [ -n "$media" ] && [ ! -f "${SRC_DIR:-}/$media" ]; then
         SRC_DIR=$(ensure_source_tree "$TOOL" "$REF")
     fi
     case "$mode" in
         vision) run_vision "$label" "$gguf" "$mmproj_path" "$SRC_DIR/$media" "$ctx" "$np" "$prompt" "$expect" "$@" && ok=1 ;;
-        tts) run_tts "$label" "$gguf" "$mmproj_path" "$prompt" "$@" && ok=1 ;;
+        tts) run_tts "$label" "$gguf" "$mmproj_path" "$prompt" "$expect" "$@" && ok=1 ;;
+        asr) run_asr "$label" "$gguf" "$mmproj_path" "$SRC_DIR/$media" "$ctx" "$expect" "$@" && ok=1 ;;
         embed) run_embed "$label" "$gguf" "$ctx" "$prompt" "$@" && ok=1 ;;
         mtp) run_mtp "$label" "$gguf" "$ctx" "$np" "$prompt" "$expect" "$@" && ok=1 ;;
         *) die "unknown llama-cpp model mode: ${mode}" ;;
@@ -340,7 +368,7 @@ bench_llama() {
     while IFS=$'\037' read -r label repo pat samplers ctx np prompt expect args mode _; do
         [ -n "$label" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$label" ] || continue
-        case "$mode" in vision | tts | embed) continue ;; *) ;; esac
+        case "$mode" in vision | tts | asr | embed) continue ;; *) ;; esac
         phase "Bench: ${label}"
         detail "model | ${repo}"
         if ! resolve_hf_gguf "$repo" "$pat"; then
