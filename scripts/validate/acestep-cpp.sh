@@ -156,6 +156,11 @@ bench_acestep() {
             continue
         fi
         write_request "$request_dir/req.json" "$lm" "$dit" "$caption" "$steps" "$duration"
+        for ((i = 0; i < ${BENCH_WARMUPS:-0}; i++)); do
+            rm -f "$request_dir/req0.json"
+            run_capture "$ACE_LM" --models "$models_dir" --request "$request_dir/req.json" &&
+                run_capture "$ACE_SYNTH" --models "$models_dir" --request "$request_dir/req0.json" || true
+        done
         for ((i = 0; i < ${BENCH_RUNS:-1}; i++)); do
             # LM phase: process start + model load + LM generation.
             rm -f "$request_dir/req0.json"

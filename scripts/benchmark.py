@@ -23,7 +23,7 @@ import math
 import sys
 import time
 from collections.abc import Iterable, Sequence
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, TextIO
 
@@ -490,23 +490,62 @@ def _model_file(entry: dict[str, Any]) -> str:
     return raw.replace("{quant}", "Q8_0").rsplit("/", 1)[-1]
 
 
-def readme_table(artifacts: Sequence[dict[str, Any]], manifest: dict[str, Any], header: str) -> str:
-    """README block for the full-tier models of each artifact's tool, markers included."""
+_README_COLUMNS = ("Tool", "Model", "File", "Workload", "Result", "Measured")
+
+
+def _measured(artifact: dict[str, Any], fork: str, day: str) -> str:
+    meta = artifact["metadata"]
+    runs, warmups = meta.get("runs", 1), meta.get("warmups", 0)
+    samples = "1 run" if runs == 1 else f"median of {runs} runs"
+    if warmups:
+        samples += f" after {warmups} warm-up" + ("s" if warmups > 1 else "")
+    return f"`{fork[:12]}` {day}, {samples}"
+
+
+def table_rows(block: str) -> list[str]:
+    """Data rows of an existing README block; rows of an older column layout are dropped."""
+    return [
+        line
+        for line in block.splitlines()
+        if line.startswith("| ")
+        and not line.startswith(("| Tool |", "| --- |"))
+        and line.count(" | ") == len(_README_COLUMNS) - 1
+    ]
+
+
+def readme_table(
+    artifacts: Sequence[dict[str, Any]],
+    manifest: dict[str, Any],
+    header: str,
+    fork: str = "unknown",
+    day: str = "",
+    kept: Sequence[str] = (),
+) -> str:
+    """README block, markers included: the full-tier models of each artifact's tool, plus the
+    kept rows of tools without an artifact, in manifest order."""
+    fresh = {a["metadata"]["tool"]: a for a in artifacts}
+    unknown = [tool for tool in fresh if tool not in manifest["tools"]]
+    if unknown:
+        raise ValueError(f"no manifest entry for tool {unknown[0]}")
     lines = [
         README_START,
         "",
         header,
         "",
-        "| Tool | Model | File | Workload | Result |",
-        "| --- | --- | --- | --- | --- |",
+        "| " + " | ".join(_README_COLUMNS) + " |",
+        "|" + " --- |" * len(_README_COLUMNS),
     ]
-    for artifact in artifacts:
-        tool = artifact["metadata"]["tool"]
-        med = _medians(artifact)
+    for tool in manifest["tools"]:
+        artifact = fresh.get(tool)
+        if artifact is None:
+            lines += [row for row in kept if row[2:].split(" | ", 1)[0] == tool]
+            continue
+        med, measured = _medians(artifact), _measured(artifact, fork, day)
         for entry in manifest["tools"][tool]["models"]["full"]:
             workload, result = _cell(entry, tool, med)
             lines.append(
-                f"| {tool} | {entry['name']} | `{_model_file(entry)}` | {workload} | {result} |"
+                f"| {tool} | {entry['name']} | `{_model_file(entry)}` | {workload} | {result}"
+                f" | {measured} |"
             )
     lines += ["", README_END]
     return "\n".join(lines)
@@ -526,22 +565,34 @@ def _cmd_readme(rest: list[str]) -> None:
     paths: list[str] = []
     while rest:
         arg = rest.pop(0)
-        if arg in ("--manifest", "--readme", "--header"):
+        if arg in ("--manifest", "--readme", "--header", "--fork", "--date"):
             if not rest:
                 _usage_error(f"{arg} requires a value")
             opts[arg] = rest.pop(0)
         else:
             paths.append(arg)
     if "--manifest" not in opts or "--readme" not in opts or not paths:
-        _usage_error("readme needs --manifest FILE --readme FILE [--header TEXT] ARTIFACT.json ...")
+        _usage_error(
+            "readme needs --manifest FILE --readme FILE [--header TEXT] [--fork SHA] [--date DAY]"
+            " ARTIFACT.json ..."
+        )
     manifest = json.loads(Path(opts["--manifest"]).read_text(encoding="utf-8"))
     artifacts = [json.loads(Path(p).read_text(encoding="utf-8")) for p in paths]
     readme = Path(opts["--readme"])
     try:
-        block = readme_table(artifacts, manifest, opts.get("--header", ""))
-        readme.write_text(
-            readme_update(readme.read_text(encoding="utf-8"), block), encoding="utf-8"
+        text = readme.read_text(encoding="utf-8")
+        old = (
+            text.split(README_START, 1)[-1].split(README_END, 1)[0] if README_START in text else ""
         )
+        block = readme_table(
+            artifacts,
+            manifest,
+            opts.get("--header", ""),
+            opts.get("--fork", "unknown"),
+            opts.get("--date", datetime.now(timezone.utc).date().isoformat()),
+            table_rows(old),
+        )
+        readme.write_text(readme_update(text, block), encoding="utf-8")
     except (KeyError, ValueError) as exc:
         print(f"readme: {exc}", file=sys.stderr)
         raise SystemExit(1) from None

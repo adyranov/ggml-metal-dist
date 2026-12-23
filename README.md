@@ -51,35 +51,35 @@ Every model of the full validation tier, built against the `metal-intel-mac` ggm
 
 <!-- benchmarks:start -->
 
-Intel Mac, discrete AMD GPU (16 GB) · ggml fork `33660023f3e5` · 2026-12-23 · median of 3 runs. Regenerate with `./scripts/fork.sh report`.
+Intel Mac, discrete AMD GPU (16 GB). Regenerate with `./scripts/fork.sh report`; `--tools a,b` reruns only those tools.
 
-| Tool | Model | File | Workload | Result |
-| --- | --- | --- | --- | --- |
-| llama-cpp | Qwen3.5-9B | `Qwen3.5-9B-UD-Q6_K_XL.gguf` | pp512 / tg128 | 876 / 57.1 t/s |
-| llama-cpp | Gemma-4-26B-A4B-it | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf` | pp512 / tg128 | 1624 / 123.3 t/s |
-| llama-cpp | Nanbeige4.3-3B | `Nanbeige4.3-3B-Q4_K_M.gguf` | pp512 / tg128 | 1054 / 93.3 t/s |
-| llama-cpp | MiniCPM5-15B-A2.5B | `MiniCPM5-15B-A2.5B-Q4_K_M.gguf` | pp512 / tg128 | 1968 / 179.5 t/s |
-| llama-cpp | Gemma-4-E4B-it-vision | `gemma-4-E4B-it-Q4_0.gguf` | describe an image | 3.4 s |
-| llama-cpp | Qwen3-Embedding-0.6B | `Qwen3-Embedding-0.6B-Q8_0.gguf` | embed three sentences | 2.2 s |
-| llama-cpp | Qwen4-35B-A3B | `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf` | pp512 / tg128 | 1069 / 90.3 t/s |
-| llama-cpp | Inkling-2-Mini | `Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf` | pp512 / tg128 | 864 / 76.0 t/s |
-| llama-cpp | Qwen3-TTS-1.7B | `Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf` | speak one sentence | 2.5 s |
-| llama-cpp | ZONOS3-Mini | `ZONOS3-Mini-Q8_0.gguf` | speak one sentence | 1.8 s |
-| llama-cpp | Qwen3-ASR-1.7B | `Qwen3-ASR-1.7B-Q8_0.gguf` | transcribe a clip | 3.2 s |
-| stable-diffusion-cpp | z-image-turbo | `z_image_turbo-Q8_0.gguf` | 1024x1024 image, 8 steps | 50.3 s |
-| stable-diffusion-cpp | flux3-image-klein | `flux3-image-klein-Q8_0.gguf` | 1024x1024 image, 16 steps | 64.9 s |
-| stable-diffusion-cpp | qwen-image-2.1-turbo | `qwen-image-2.1-turbo-Q4_K_M.gguf` | 1024x1024 image, 8 steps | 70.6 s |
-| stable-diffusion-cpp | wan2.2-ti2v-5b | `Wan2.2-TI2V-5B-Q4_K_M.gguf` | 704x416 video, 20 steps | 78.6 s |
-| crispasr | parakeet-tdt-0.6b-v3 | `parakeet-tdt-0.6b-v3-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.75 s |
-| crispasr | cohere-transcribe-2.0 | `cohere-transcribe-2-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.74 s |
-| crispasr | whisper-large-v3-turbo | `ggml-large-v3-turbo.bin` | transcribe jfk.wav (11 s) | 1.57 s |
-| crispasr | cohere-transcribe-2.0-nano | `cohere-transcribe-2-nano-q8_0.gguf` | transcribe jfk.wav (11 s) | 0.50 s |
-| crispasr | nemotron-3.5-asr-streaming-0.6b | `nemotron-3.5-asr-streaming-0.6b-q8_0.gguf` | transcribe jfk.wav (11 s) | 1.13 s |
-| crispasr | parakeet-tdt-0.6b-v3-diarize | `parakeet-tdt-0.6b-v3-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.82 s |
-| crispasr | kokoro-82m | `kokoro-82m-q8_0.gguf` | speak one sentence | 1.51 s |
-| crispasr | qwen3-tts-1.7b | `qwen3-tts-12hz-1.7b-base-q8_0.gguf` | speak one sentence | 1.92 s |
-| crispasr | omnivoice | `omnivoice-q8_0.gguf` | speak one sentence | 2.27 s |
-| acestep-cpp | acestep-turbo-4B | `acestep-v15-turbo-Q8_0.gguf` | 60 s song, 8 steps | 22 s |
+| Tool | Model | File | Workload | Result | Measured |
+| --- | --- | --- | --- | --- | --- |
+| llama-cpp | Qwen3.5-9B | `Qwen3.5-9B-UD-Q6_K_XL.gguf` | pp512 / tg128 | 876 / 57.7 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | Gemma-4-26B-A4B-it | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf` | pp512 / tg128 | 1618 / 125.0 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | Nanbeige4.3-3B | `Nanbeige4.3-3B-Q4_K_M.gguf` | pp512 / tg128 | 1051 / 94.8 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | MiniCPM5-15B-A2.5B | `MiniCPM5-15B-A2.5B-Q4_K_M.gguf` | pp512 / tg128 | 1987 / 180.4 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | Gemma-4-E4B-it-vision | `gemma-4-E4B-it-Q4_0.gguf` | describe an image | 3.6 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | Qwen3-Embedding-0.6B | `Qwen3-Embedding-0.6B-Q8_0.gguf` | embed three sentences | 2.2 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | Qwen4-35B-A3B | `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf` | pp512 / tg128 | 1065 / 90.4 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | Inkling-2-Mini | `Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf` | pp512 / tg128 | 854 / 75.7 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | Qwen3-TTS-1.7B | `Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf` | speak one sentence | 2.5 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | ZONOS3-Mini | `ZONOS3-Mini-Q8_0.gguf` | speak one sentence | 1.6 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | Qwen3-ASR-1.7B | `Qwen3-ASR-1.7B-Q8_0.gguf` | transcribe a clip | 3.3 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| stable-diffusion-cpp | z-image-turbo | `z_image_turbo-Q8_0.gguf` | 1024x1024 image, 8 steps | 50.0 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| stable-diffusion-cpp | flux3-image-klein | `flux3-image-klein-Q8_0.gguf` | 1024x1024 image, 16 steps | 64.8 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| stable-diffusion-cpp | qwen-image-2.1-turbo | `qwen-image-2.1-turbo-Q4_K_M.gguf` | 1024x1024 image, 8 steps | 70.4 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| stable-diffusion-cpp | wan2.2-ti2v-5b | `Wan2.2-TI2V-5B-Q4_K_M.gguf` | 704x416 video, 20 steps | 78.8 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| crispasr | parakeet-tdt-0.6b-v3 | `parakeet-tdt-0.6b-v3-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.76 s | `d6d482852e87` 2026-12-23, 1 run after 1 warm-up |
+| crispasr | cohere-transcribe-2.0 | `cohere-transcribe-2-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.74 s | `d6d482852e87` 2026-12-23, 1 run after 1 warm-up |
+| crispasr | whisper-large-v3-turbo | `ggml-large-v3-turbo.bin` | transcribe jfk.wav (11 s) | 1.54 s | `d6d482852e87` 2026-12-23, 1 run after 1 warm-up |
+| crispasr | cohere-transcribe-2.0-nano | `cohere-transcribe-2-nano-q8_0.gguf` | transcribe jfk.wav (11 s) | 0.49 s | `d6d482852e87` 2026-12-23, 1 run after 1 warm-up |
+| crispasr | nemotron-3.5-asr-streaming-0.6b | `nemotron-3.5-asr-streaming-0.6b-q8_0.gguf` | transcribe jfk.wav (11 s) | 1.11 s | `d6d482852e87` 2026-12-23, 1 run after 1 warm-up |
+| crispasr | parakeet-tdt-0.6b-v3-diarize | `parakeet-tdt-0.6b-v3-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.81 s | `d6d482852e87` 2026-12-23, 1 run after 1 warm-up |
+| crispasr | kokoro-82m | `kokoro-82m-q8_0.gguf` | speak one sentence | 1.56 s | `d6d482852e87` 2026-12-23, 1 run after 1 warm-up |
+| crispasr | qwen3-tts-1.7b | `qwen3-tts-12hz-1.7b-base-q8_0.gguf` | speak one sentence | 1.98 s | `d6d482852e87` 2026-12-23, 1 run after 1 warm-up |
+| crispasr | omnivoice | `omnivoice-q8_0.gguf` | speak one sentence | 2.21 s | `d6d482852e87` 2026-12-23, 1 run after 1 warm-up |
+| acestep-cpp | acestep-turbo-4B | `acestep-v15-turbo-Q8_0.gguf` | 60 s song, 8 steps | 22 s | `d6d482852e87` 2026-12-23, median of 3 runs |
 
 <!-- benchmarks:end -->
 

@@ -55,14 +55,15 @@ Usage: fork.sh report --host LABEL [--fork DIR] [--tools a,b] [--runs N] [--read
 
 Benchmark every full-tier model of the model-serving tools (llama-cpp,
 stable-diffusion-cpp, crispasr, acestep-cpp) against the fork, one tool at a
-time, and write the table between the benchmark markers of README.md.
-llama-cpp runs llama-bench in-process repetitions (warm); every other workload
-is timed end to end, model load included (cold). Each result is the median.
+time, and write its rows into the table between the benchmark markers of
+README.md; the rows of tools not run are kept. llama-cpp runs llama-bench
+in-process repetitions (warm, median of 3); the other tools time each workload end
+to end, model load included, once after one warm-up run (cold).
 
     --host LABEL  hardware line printed above the table, e.g. "Intel Mac, discrete AMD GPU (16 GB)"
     --fork DIR    ggml fork checkout (default: ../ggml next to this repo)
-    --tools a,b   only these tools (the table keeps only their rows)
-    --runs N      samples per model (default 3)
+    --tools a,b   only these tools (the other tools' rows stay as they are)
+    --runs N      samples per model (default 3 for llama-cpp, 1 otherwise)
     --readme FILE file to update (default: README.md of this repo)
     --dry-run     print the plan without building or running
 EOF
@@ -95,7 +96,7 @@ MODELS=Qwen3.5-9B,MiniCPM5-15B-A2.5B
 FA=auto
 ROUNDS=4
 REPS=
-RUNS=3
+RUNS=
 HOST=
 README=$DIST_ROOT/README.md
 REPORT_TOOLS="llama-cpp stable-diffusion-cpp crispasr acestep-cpp"
@@ -564,12 +565,21 @@ cmd_ab() {
 
 # --- report ---
 
+# llama-bench repeats in-process; a cold workload's first run pays file-cache and shader-compile costs, so it is a warm-up
+bench_plan() {
+    if [ "$1" = llama-cpp ]; then
+        mode=warm runs=${RUNS:-3} warmups=0
+    else
+        mode=cold runs=${RUNS:-1} warmups=1
+    fi
+}
+
 cmd_report() {
-    local t mode rc failed=0 rev header
+    local t mode runs warmups rc failed=0 rev header
     local -a selected=() artifacts=()
     allow fork tools runs host readme
     [ -n "$HOST" ] || die "report needs --host LABEL (the hardware line printed above the table)"
-    [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] || die "invalid --runs: ${RUNS}"
+    [ -z "$RUNS" ] || [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] || die "invalid --runs: ${RUNS}"
     [ -f "$README" ] || die "README not found: ${README}"
     resolve_fork
     for t in $REPORT_TOOLS; do
@@ -586,11 +596,10 @@ cmd_report() {
     if [ "$DRY_RUN" = 1 ]; then
         printf 'fork:   %s @ %s\nreadme: %s\n' "$FORK" "$rev" "$README"
         for t in "${selected[@]}"; do
-            mode=cold
-            [ "$t" != llama-cpp ] || mode=warm
+            bench_plan "$t"
             printf 'GGML_SOURCE_DIR=%s ./scripts/dist.sh validate %s --type compile\n' "$FORK" "$t"
             printf './scripts/dist.sh validate %s --type performance --tier full --bin-dir %s' "$t" "$(tool_work_dir "$t")/build/bin"
-            printf ' --bench-mode %s --runs %s --bench-output <run>/%s.json\n' "$mode" "$RUNS" "$t"
+            printf ' --bench-mode %s --runs %s --warmups %s --bench-output <run>/%s.json\n' "$mode" "$runs" "$warmups" "$t"
         done
         return 0
     fi
@@ -599,8 +608,7 @@ cmd_report() {
     ensure_cmake
     export GGML_SOURCE_DIR=$FORK
     for t in "${selected[@]}"; do
-        mode=cold
-        [ "$t" != llama-cpp ] || mode=warm
+        bench_plan "$t"
         write_state bench "$t"
         phase "fork report: ${t}"
         rc=0
@@ -608,7 +616,7 @@ cmd_report() {
         run_logged "$LOGS/build-${t}.log" "$DIST" validate "$t" --type compile || rc=$?
         if [ "$rc" -eq 0 ]; then
             "$DIST" validate "$t" --type performance --tier full --bin-dir "$(tool_work_dir "$t")/build/bin" \
-                --bench-mode "$mode" --runs "$RUNS" --bench-output "$RUN_DIR/${t}.json" 2>&1 |
+                --bench-mode "$mode" --runs "$runs" --warmups "$warmups" --bench-output "$RUN_DIR/${t}.json" 2>&1 |
                 tee "$LOGS/${t}.log" >&2 || rc=$?
         fi
         if [ "$rc" -eq 0 ] && [ -s "$RUN_DIR/${t}.json" ]; then
@@ -620,9 +628,9 @@ cmd_report() {
     done
     [ ${#artifacts[@]} -gt 0 ] || die "no tool produced benchmark results"
     write_state readme
-    header="${HOST} · ggml fork \`${rev:0:12}\` · $(date -u +%Y-%m-%d) · median of ${RUNS} runs. Regenerate with \`./scripts/fork.sh report\`."
+    header="${HOST}. Regenerate with \`./scripts/fork.sh report\`; \`--tools a,b\` reruns only those tools."
     python3 "$DIST_ROOT/scripts/benchmark.py" readme --manifest "$MANIFEST" --readme "$README" \
-        --header "$header" "${artifacts[@]}" | tee "$RUN_DIR/summary.txt"
+        --header "$header" --fork "$rev" --date "$(date -u +%Y-%m-%d)" "${artifacts[@]}" | tee "$RUN_DIR/summary.txt"
     write_state finished
     [ "$failed" -eq 0 ]
 }

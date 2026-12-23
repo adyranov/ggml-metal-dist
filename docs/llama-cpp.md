@@ -26,7 +26,18 @@ Metal-enabled [llama.cpp](https://github.com/ggml-org/llama.cpp) built from the 
 ./scripts/dist.sh validate llama-cpp --type performance --bin-dir /path/to/bin --no-build > bench.txt
 ```
 
-Smoke: Qwen3-0.6B Q4_K_M, chat mode, checks output contains "Paris"; Phonon 31M through `llama-tts`, checks for a WAV of at least 1 s. Full: Qwen3.5-9B, Gemma-4-26B-A4B-it (QAT, a sparse MoE), Nanbeige4.3-3B, MiniCPM5-15B-A2.5B (a sparse MoE that fits in VRAM) and Inkling-2-Mini (GSQ-RCO IQ3_S, a looped MoE coder) as completions; Gemma-4-E4B-it reading a newspaper headline through `llama-mtmd-cli`; Qwen3-Embedding-0.6B through `llama-server --embedding` (a paraphrase must score closer than an unrelated sentence); Qwen3-TTS-1.7B and ZONOS3-Mini through `llama-tts`, each WAV transcribed back by Qwen3-ASR-0.6B and checked for the spoken words; Qwen3-ASR-1.7B transcribing `tools/mtmd/test-2.mp3` through `llama-server`'s `/v1/audio/transcriptions`; Qwen4-35B-A3B (GSQ-RCO IQ3_XXS, fully in 16 GB of VRAM; its n-gram table is the manifest `shard`, linked in as the second split) with MTP drafting through `llama-server` (drafted tokens must be accepted). Benchmark: `llama-bench` pp512/tg128 t/s per completion and MTP model; the vision, embedding, TTS and ASR models by the wall time of one run.
+Smoke: Qwen3-0.6B Q4_K_M, chat mode, checks output contains "Paris"; Phonon 31M through `llama-tts`, checks for a WAV of at least 1 s. Full: Qwen3.5-9B, Gemma-4-26B-A4B-it (QAT, a sparse MoE), Nanbeige4.3-3B, MiniCPM5-15B-A2.5B (a sparse MoE that fits in VRAM) and Inkling-2-Mini (GSQ-RCO IQ3_S, a looped MoE coder) as completions; Gemma-4-E4B-it reading a newspaper headline through `llama-mtmd-cli`; Qwen3-Embedding-0.6B through `llama-server --embedding` (a paraphrase must score closer than an unrelated sentence); Qwen3-TTS-1.7B and ZONOS3-Mini through `llama-tts`, each WAV transcribed back by Qwen3-ASR-0.6B and checked for the spoken words; Qwen3-ASR-1.7B transcribing `tools/mtmd/test-2.mp3` through `llama-server`'s `/v1/audio/transcriptions`; Qwen4-35B-A3B (GSQ-RCO IQ3_XXS, fully in 16 GB of VRAM; its n-gram table is the manifest `shard`, linked in as the second split) with MTP drafting through `llama-server` (3 drafts, `--spec-draft-p-min 0.6`; drafted tokens must be accepted). Benchmark: `llama-bench` pp512/tg128 t/s per completion and MTP model; the vision, embedding, TTS and ASR models by the wall time of one run.
+
+## ⚡ Speculative decoding
+
+Models with an MTP head (Qwen4-35B-A3B, with its n-gram table in place as the second split) generate faster when the head drafts tokens for the main model to verify:
+
+```sh
+llama-server -m Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf -ngl 999 -fa on \
+    --spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-p-min 0.6
+```
+
+On an Intel Mac with a discrete AMD GPU (greedy, 256 tokens): code 68 → 110 t/s, prose 68 → 72 t/s. More than 3 drafts gains nothing on code and loses on prose; `--spec-draft-p-min 0.6` stops drafting when the head is unsure. N-gram drafting (`--spec-type ngram-mod`) only helps when the output repeats the context, such as edits of code in the prompt.
 
 ## 🍺 Homebrew
 

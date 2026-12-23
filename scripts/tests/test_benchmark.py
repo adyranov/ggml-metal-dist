@@ -546,12 +546,24 @@ class AbCliTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 2)
 
 
-def _artifact(tool: str, rows: list[tuple[str, str, float]]) -> dict:
+def _artifact(
+    tool: str, rows: list[tuple[str, str, float]], runs: int = 3, warmups: int = 0
+) -> dict:
     series = [
         {"model": m, "metric": metric, "mode": "cold", "unit": "s", "median": v, "valid": True}
         for m, metric, v in rows
     ]
-    return {"metadata": {"tool": tool}, "series": series}
+    return {"metadata": {"tool": tool, "runs": runs, "warmups": warmups}, "series": series}
+
+
+_FORK = "0123456789abcdef"
+_MEASURED = "`0123456789ab` 2026-12-23, median of 3 runs"
+_LM = "| llama-cpp | lm | `lm-Q4_K_M.gguf` | pp512 / tg128 |"
+_OLD_IMG = "| stable-diffusion-cpp | img | `img-Q8_0.gguf` | 512x512 image, 8 steps | 9.9 s | old |"
+
+
+def _rows(block: str) -> list[str]:
+    return [line for line in block.splitlines() if line.startswith("| ") and "---" not in line][1:]
 
 
 class ReadmeTests(unittest.TestCase):
@@ -600,22 +612,51 @@ class ReadmeTests(unittest.TestCase):
                 "stable-diffusion-cpp", [("img", "s/image", 12.34), ("vid", "s/image", 300.0)]
             ),
         ]
-        block = benchmark.readme_table(arts, self.MANIFEST, "host line")
-        rows = [line for line in block.splitlines() if line.startswith("| ") and "---" not in line][
-            1:
-        ]
+        block = benchmark.readme_table(
+            list(reversed(arts)), self.MANIFEST, "host line", _FORK, "2026-12-23"
+        )
         self.assertEqual(
-            rows,
+            _rows(block),
             [
-                "| llama-cpp | lm | `lm-Q4_K_M.gguf` | pp512 / tg128 | 1100 / 92.2 t/s |",
-                "| llama-cpp | speak | `tts.gguf` | speak one sentence | 3.2 s |",
-                "| llama-cpp | broken | `x.gguf` | pp512 / tg128 | failed |",
+                f"{_LM} 1100 / 92.2 t/s | {_MEASURED} |",
+                f"| llama-cpp | speak | `tts.gguf` | speak one sentence | 3.2 s | {_MEASURED} |",
+                f"| llama-cpp | broken | `x.gguf` | pp512 / tg128 | failed | {_MEASURED} |",
                 "| stable-diffusion-cpp | img | `img-Q8_0.gguf` | 512x512 image, 8 steps"
-                " | 12.3 s |",
-                "| stable-diffusion-cpp | vid | `v.gguf` | 704x416 video, 20 steps | 300.0 s |",
+                f" | 12.3 s | {_MEASURED} |",
+                "| stable-diffusion-cpp | vid | `v.gguf` | 704x416 video, 20 steps | 300.0 s"
+                f" | {_MEASURED} |",
             ],
         )
         self.assertIn("host line", block)
+
+    def test_single_run_after_warmup_is_labelled(self) -> None:
+        art = _artifact("stable-diffusion-cpp", [("img", "s/image", 1.0)], runs=1, warmups=1)
+        block = benchmark.readme_table([art], self.MANIFEST, "", _FORK, "2026-12-23")
+        self.assertIn("| 1.0 s | `0123456789ab` 2026-12-23, 1 run after 1 warm-up |", block)
+
+    def test_rows_of_tools_not_rerun_are_kept(self) -> None:
+        old_lm = f"{_LM} 5 / 1.0 t/s | {_MEASURED} |"
+        old_img = _OLD_IMG
+        legacy = "| stable-diffusion-cpp | vid | `v.gguf` | 704x416 video, 20 steps | 300.0 s |"
+        old_block = "\n".join(
+            [
+                "| Tool | Model | File | Workload | Result | Measured |",
+                "| --- |",
+                old_lm,
+                old_img,
+                legacy,
+            ]
+        )
+        kept = benchmark.table_rows(old_block)
+        self.assertEqual(kept, [old_lm, old_img])
+        art = _artifact("llama-cpp", [("lm", "pp512 t/s", 10.0), ("lm", "tg128 t/s", 2.0)])
+        rows = _rows(benchmark.readme_table([art], self.MANIFEST, "", _FORK, "2026-12-23", kept))
+        self.assertEqual(
+            rows[0],
+            f"{_LM} 10 / 2.0 t/s | {_MEASURED} |",
+        )
+        self.assertEqual(rows[-1], old_img)
+        self.assertEqual(len(rows), 4)
 
     def test_update_replaces_only_the_marked_block(self) -> None:
         text = f"intro\n{benchmark.README_START}\nold\n{benchmark.README_END}\noutro\n"
@@ -639,7 +680,8 @@ class ReadmeTests(unittest.TestCase):
                     _artifact("llama-cpp", [("lm", "pp512 t/s", 10.0), ("lm", "tg128 t/s", 2.0)])
                 )
             )
-            (d / "R.md").write_text(f"x\n{benchmark.README_START}\n{benchmark.README_END}\n")
+            img = _OLD_IMG
+            (d / "R.md").write_text(f"x\n{benchmark.README_START}\n{img}\n{benchmark.README_END}\n")
             with contextlib.redirect_stdout(io.StringIO()):
                 benchmark.main(
                     [
@@ -648,13 +690,19 @@ class ReadmeTests(unittest.TestCase):
                         str(d / "m.json"),
                         "--readme",
                         str(d / "R.md"),
+                        "--fork",
+                        _FORK,
+                        "--date",
+                        "2026-12-23",
                         str(d / "a.json"),
                     ]
                 )
+            text = (d / "R.md").read_text()
             self.assertIn(
-                "| llama-cpp | lm | `lm-Q4_K_M.gguf` | pp512 / tg128 | 10 / 2.0 t/s |",
-                (d / "R.md").read_text(),
+                f"{_LM} 10 / 2.0 t/s | {_MEASURED} |",
+                text,
             )
+            self.assertIn(img, text)
 
 
 if __name__ == "__main__":

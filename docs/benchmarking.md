@@ -48,7 +48,7 @@ Sources and builds are cached under `bench-results/cache/`. A SHA is exported on
 ./scripts/fork.sh report --host "..." --tools llama-cpp --runs 5
 ```
 
-Builds each model-serving tool against the fork and runs `dist.sh validate <tool> --type performance --tier full`, one tool at a time, then rewrites the table between `<!-- benchmarks:start -->` and `<!-- benchmarks:end -->` in `README.md` (`--readme FILE` for another file). `--host` is the hardware line above the table; it is never read from the machine. Each result is the median of `--runs` samples (default 3); a model without valid samples shows `failed`, and the command exits nonzero if a tool failed.
+Builds each model-serving tool against the fork and runs `dist.sh validate <tool> --type performance --tier full`, one tool at a time, then rewrites the table between `<!-- benchmarks:start -->` and `<!-- benchmarks:end -->` in `README.md` (`--readme FILE` for another file). `--host` is the hardware line above the table; it is never read from the machine. `llama-cpp` results are the median of `--runs` samples (default 3). The other tools run each workload once after one warm-up run (`--runs N` sets their samples too): the first run pays file-cache and shader-compile costs that later runs do not, and the later runs agree within 1–7%. Each row records the fork commit, date and samples it was measured with, so `--tools a,b` reruns only those tools and keeps the other tools' rows. A model without valid samples shows `failed`, and the command exits nonzero if a tool failed.
 
 | Tool | Workload | Mode |
 | --- | --- | --- |
