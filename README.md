@@ -55,17 +55,17 @@ Intel Mac, discrete AMD GPU (16 GB). Regenerate with `./scripts/fork.sh report`;
 
 | Tool | Model | File | Workload | Result | Measured |
 | --- | --- | --- | --- | --- | --- |
-| llama-cpp | Qwen3.5-9B | `Qwen3.5-9B-UD-Q6_K_XL.gguf` | pp512 / tg128 | 868 / 58.9 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | Gemma-4-26B-A4B-it | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf` | pp512 / tg128 | 1606 / 125.8 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | Nanbeige4.3-3B | `Nanbeige4.3-3B-Q4_K_M.gguf` | pp512 / tg128 | 1043 / 95.3 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | MiniCPM5-15B-A2.5B | `MiniCPM5-15B-A2.5B-Q4_K_M.gguf` | pp512 / tg128 | 1951 / 178.9 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | Gemma-4-E4B-it-vision | `gemma-4-E4B-it-Q4_0.gguf` | describe an image | 3.5 s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | Qwen3-Embedding-0.6B | `Qwen3-Embedding-0.6B-Q8_0.gguf` | embed three sentences | 2.2 s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | Qwen4-35B-A3B | `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf` | pp512 / tg128; 256-token chat answer, without / with MTP | 1063 / 92.1; 69 / 101 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | Inkling-2-Mini | `Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf` | pp512 / tg128 | 852 / 75.9 t/s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | Qwen3-TTS-1.7B | `Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf` | speak one sentence | 3.1 s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | ZONOS3-Mini | `ZONOS3-Mini-Q8_0.gguf` | speak one sentence | 1.6 s | `d6d482852e87` 2026-12-23, median of 3 runs |
-| llama-cpp | Qwen3-ASR-1.7B | `Qwen3-ASR-1.7B-Q8_0.gguf` | transcribe a clip | 3.2 s | `d6d482852e87` 2026-12-23, median of 3 runs |
+| llama-cpp | Qwen3.5-9B | `Qwen3.5-9B-UD-Q6_K_XL.gguf` | pp512 / tg128 | 873 / 58.0 t/s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | Gemma-4-26B-A4B-it | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf` | pp512 / tg128 | 1609 / 133.1 t/s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | Nanbeige4.3-3B | `Nanbeige4.3-3B-Q4_K_M.gguf` | pp512 / tg128 | 1043 / 94.5 t/s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | MiniCPM5-15B-A2.5B | `MiniCPM5-15B-A2.5B-Q4_K_M.gguf` | pp512 / tg128 | 1931 / 177.5 t/s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | Gemma-4-E4B-it-vision | `gemma-4-E4B-it-Q4_0.gguf` | describe an image | 3.4 s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | Qwen3-Embedding-0.6B | `Qwen3-Embedding-0.6B-Q8_0.gguf` | embed three sentences | 2.3 s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | Qwen4-35B-A3B | `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf` | pp512 / tg128; 256-token chat answer, without / with MTP | 1065 / 96.5; 72 / 106 t/s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | Inkling-2-Mini | `Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf` | pp512 / tg128 | 863 / 74.5 t/s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | Qwen3-TTS-1.7B | `Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf` | speak one sentence | 2.6 s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | ZONOS3-Mini | `ZONOS3-Mini-Q8_0.gguf` | speak one sentence | 1.6 s | `b50e6f54d911` 2026-12-23, median of 3 runs |
+| llama-cpp | Qwen3-ASR-1.7B | `Qwen3-ASR-1.7B-Q8_0.gguf` | transcribe a clip | 3.1 s | `b50e6f54d911` 2026-12-23, median of 3 runs |
 | stable-diffusion-cpp | z-image-turbo | `z_image_turbo-Q8_0.gguf` | 1024x1024 image, 8 steps | 50.0 s | `d6d482852e87` 2026-12-23, median of 3 runs |
 | stable-diffusion-cpp | flux3-image-klein | `flux3-image-klein-Q8_0.gguf` | 1024x1024 image, 16 steps | 64.8 s | `d6d482852e87` 2026-12-23, median of 3 runs |
 | stable-diffusion-cpp | qwen-image-2.1-turbo | `qwen-image-2.1-turbo-Q4_K_M.gguf` | 1024x1024 image, 8 steps | 70.4 s | `d6d482852e87` 2026-12-23, median of 3 runs |
