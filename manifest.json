@@ -99,7 +99,21 @@
         "-DLLAMA_TOOLS_INSTALL=ON"
       ],
       "install_targets": [
-        "install"
+        "llama",
+        "llama-cli",
+        "llama-completion",
+        "llama-server",
+        "llama-bench",
+        "llama-quantize",
+        "llama-gguf-split",
+        "llama-mtmd-cli",
+        "llama-imatrix",
+        "llama-perplexity",
+        "llama-tokenize",
+        "llama-tts",
+        "llama-batched-bench",
+        "llama-fit-params",
+        "ggml-metal-tuning"
       ],
       "binaries": [
         "llama",
