@@ -12,7 +12,7 @@ Markdown documentation for the patch, tools, and release process.
 
 - Link to [`manifest.json`](../manifest.json) and scripts rather than duplicating config.
 - Keep install/quick-start examples aligned with root [`README.md`](../README.md).
-- Per-tool details live in dedicated pages (`llama-cpp.md`, `whisper-cpp.md`, etc.).
+- Per-tool details live in dedicated pages (`llama-cpp.md`, `crispasr.md`, etc.).
 
 ## Typos
 

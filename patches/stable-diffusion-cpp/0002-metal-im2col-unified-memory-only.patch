@@ -1,0 +1,14 @@
+diff --git a/src/core/metal/im2col.mm b/src/core/metal/im2col.mm
+index 1cd4ce3..54dff3e 100644
+--- a/src/core/metal/im2col.mm
++++ b/src/core/metal/im2col.mm
+@@ -133,6 +133,9 @@ void sd_ggml_register_metal_im2col(ggml_backend_dev_t device) {
+         id<MTLDevice> metal = (id<MTLDevice>)get_device(device);
+         if (!metal)
+             return;
++        // on discrete GPUs the backend's own im2col is faster and keeps the graph in one submission
++        if (![metal hasUnifiedMemory])
++            return;
+         auto kernels               = std::make_unique<Kernels>();
+         kernels->buffer            = get_buffer;
+         kernels->submit            = submit;

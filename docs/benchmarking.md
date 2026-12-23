@@ -24,7 +24,7 @@ A and B are fork refs (branch, tag, SHA; unpushed local branches work) or `WORKT
 | `ops` (default) | `test-backend-ops perf -b MTL0 -o <OP>` for `--ops` (default `MUL_MAT,MUL_MAT_ID,FLASH_ATTN_EXT`), optional `--filter` regex as `-p` | `us/run` (lower is better), `GFLOPS` (higher) per case |
 | `llama` | `llama-bench -ngl 999 -fa <auto\|on\|off> -p 512 -n 128 -r <reps> -o json` per model | `pp512` and `tg128` t/s (higher) |
 
-The `llama` level builds llama.cpp against each side's ggml (`dist.sh validate llama-cpp --type compile`) and defaults to one dense and one MoE model: `--models Qwen3.5-9B,DeepSeek-Coder-V2-Lite-Instruct` (any llama-cpp manifest model name). It takes `--fa` (default `auto`) and `--reps` (default 2).
+The `llama` level builds llama.cpp against each side's ggml (`dist.sh validate llama-cpp --type compile`) and defaults to one dense and one MoE model: `--models Qwen3.5-9B,MiniCPM5-15B-A2.5B` (any llama-cpp manifest model name). It takes `--fa` (default `auto`) and `--reps` (default 2).
 
 Sides run interleaved over `--rounds R` (default 4): odd rounds A then B, even rounds B then A, per op or model, so thermal and background drift hits both sides alike.
 
@@ -87,14 +87,13 @@ Tool adapters also run standalone, against binaries you built earlier:
 | --- | --- | --- |
 | `ggml` | Operation wall time | Native `test-backend-ops` microseconds per run |
 | `llama-cpp` | Prompt and generation throughput | Native repeated `llama-bench` throughput |
-| `whisper-cpp`, `stable-diffusion-cpp`, `transcribe-cpp`, `acestep-cpp` | Encode, per-image, transcription, or pipeline time | Explicit unsupported result unless state is retained |
+| `stable-diffusion-cpp`, `acestep-cpp` | Per-image or pipeline time | Explicit unsupported result unless state is retained |
 | `crispasr` | End-to-end wall time | Verbose stage timing and realtime ratio |
-| `omnivoice-cpp` | TTS time and real-time factor | Server or persistent-process timing when available |
 
 Performance runs are not part of pull-request or release CI. Use the same physical host, and record the fork SHA, model files, GPU, and macOS version with every result.
 
 ## 📚 Related docs
 
 - [`ggml-metal-patch.md`](ggml-metal-patch.md): Metal-specific tuning controls.
-- [`llama-cpp.md`](llama-cpp.md), [`whisper-cpp.md`](whisper-cpp.md), [`stable-diffusion-cpp.md`](stable-diffusion-cpp.md): native benchmark workloads.
-- [`crispasr.md`](crispasr.md), [`transcribe-cpp.md`](transcribe-cpp.md), [`acestep-cpp.md`](acestep-cpp.md), [`omnivoice-cpp.md`](omnivoice-cpp.md): application workloads and validation inputs.
+- [`llama-cpp.md`](llama-cpp.md), [`stable-diffusion-cpp.md`](stable-diffusion-cpp.md): native benchmark workloads.
+- [`crispasr.md`](crispasr.md), [`acestep-cpp.md`](acestep-cpp.md): application workloads and validation inputs.

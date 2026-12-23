@@ -43,7 +43,7 @@ interleaved in rounds: odd rounds A then B, even rounds B then A.
     --filter RE      ops level: test-backend-ops -p filter (default: per-op decode
                     and prefill shapes, see default_filter; 'all' = full perf suite)
     --models a,b     llama level: llama-cpp manifest model names
-                    (default Qwen3.5-9B,DeepSeek-Coder-V2-Lite-Instruct)
+                    (default Qwen3.5-9B,MiniCPM5-15B-A2.5B)
     --fa auto|on|off llama level: flash attention (default auto)
     --reps K         llama level: llama-bench repetitions per invocation (default 2)
     --dry-run        print the plan without building or running
@@ -72,7 +72,7 @@ DRY_RUN=0
 LEVEL=ops
 OPS=MUL_MAT,MUL_MAT_ID,FLASH_ATTN_EXT
 FILTER=
-MODELS=Qwen3.5-9B,DeepSeek-Coder-V2-Lite-Instruct
+MODELS=Qwen3.5-9B,MiniCPM5-15B-A2.5B
 FA=auto
 ROUNDS=4
 REPS=

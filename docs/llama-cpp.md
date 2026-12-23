@@ -6,9 +6,11 @@ Metal-enabled [llama.cpp](https://github.com/ggml-org/llama.cpp) built from the 
 
 `llama`, `llama-cli`, `llama-completion`, `llama-server`, `llama-bench`,
 `llama-quantize`, `llama-gguf-split`, `llama-mtmd-cli`, `llama-imatrix`,
-`llama-perplexity`, `llama-tokenize`, `llama-tts`, `llama-export-lora`,
-`llama-cvector-generator`, `llama-batched-bench`, `llama-fit-params`,
-`llama-results`, `ggml-metal-tuning`
+`llama-perplexity`, `llama-tokenize`, `llama-tts`, `llama-batched-bench`,
+`llama-fit-params`, `ggml-metal-tuning`
+
+`llama-server` also serves speech: `/v1/audio/speech` for the TTS models `llama-tts` runs, and
+`/v1/audio/transcriptions` and `/v1/realtime` for audio-input models such as Qwen3-ASR.
 
 ## 🧱 Runtime dependencies
 
@@ -24,7 +26,7 @@ Metal-enabled [llama.cpp](https://github.com/ggml-org/llama.cpp) built from the 
 ./scripts/dist.sh validate llama-cpp --type performance --bin-dir /path/to/bin --no-build > bench.txt
 ```
 
-Smoke: Qwen3-0.6B Q4_K_M, chat mode, checks output contains "Paris". Full: Qwen3.5-9B, Gemma-4-12B-it, and DeepSeek-Coder-V2-Lite (the sparse-MoE representative). Benchmark: `llama-bench` pp512/tg128 t/s per full-tier model.
+Smoke: Qwen3-0.6B Q4_K_M, chat mode, checks output contains "Paris"; Phonon 31M through `llama-tts`, checks for a WAV of at least 1 s. Full: Qwen3.5-9B, Gemma-4-12B-it, Nanbeige4.3-3B, and MiniCPM5-15B-A2.5B (a sparse MoE that fits in VRAM) as completions; Gemma-4-E4B-it reading a newspaper headline through `llama-mtmd-cli`; Qwen3-Embedding-0.6B through `llama-server --embedding` (a paraphrase must score closer than an unrelated sentence); Qwen3-TTS-1.7B and ZONOS3-Mini through `llama-tts`, each WAV transcribed back by Qwen3-ASR-0.6B and checked for the spoken words; Qwen3-ASR-1.7B transcribing `tools/mtmd/test-2.mp3` through `llama-server`'s `/v1/audio/transcriptions`; Qwen4-35B-A3B with MTP drafting through `llama-server` (drafted tokens must be accepted). Benchmark: `llama-bench` pp512/tg128 t/s per completion and MTP model.
 
 ## 🍺 Homebrew
 

@@ -23,7 +23,7 @@ TTS_CHECK_FILE=ggml-base.en.bin
 
 
 run_cli() {
-    local label=$1 model=$2 backend=$3 expected=$4 sample=${5:-$SAMPLE}
+    local label=$1 model=$2 backend=$3 expected=$4 sample=${5:-$SAMPLE} extra=${6:-}
     local args=(-m "$model" -f "$sample" -nt -t "$THREADS")
     [ -z "$backend" ] || args=(--backend "$backend" "${args[@]}")
     case "$backend" in
@@ -31,6 +31,8 @@ run_cli() {
         qwen3) args+=(-tp 0) ;;
         *) ;;
     esac
+    # shellcheck disable=SC2206 # extra holds space-separated CLI flags
+    [ -z "$extra" ] || args+=( $extra )
 
     detail "run | ${label} (${backend:-auto}, threads=${THREADS})"
     describe_test "transcribe $(basename "$sample") (${label}, ${backend:-auto})" "transcript contains: ${expected}"
@@ -93,7 +95,8 @@ run_crispasr() {
     detail "crispasr | sample ${SAMPLE}"
     [ -f "$SAMPLE" ] || die "sample not found: $SAMPLE (set SAMPLE= or clone source)"
 
-    while IFS=$'\t' read -r name repo file expected backend tts voice_repo voice_file codec_repo codec_file extra; do
+    # empty fields must keep their place, and TAB is an IFS whitespace character that read collapses
+    while IFS=$'\037' read -r name repo file expected backend tts voice_repo voice_file codec_repo codec_file extra companion_repo companion_file; do
         [ -n "$name" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
         phase "Model: ${name}"
@@ -119,16 +122,23 @@ run_crispasr() {
             fi
             continue
         fi
+        if [ -n "$companion_file" ]; then
+            if ! hf_fetch "$companion_repo" "$companion_file"; then
+                harness_record fail "${name} (download)"
+                continue
+            fi
+            extra=${extra//\{companion\}/$HF_FILE}
+        fi
         if ! hf_fetch "$repo" "$file"; then
             harness_record fail "${name} (download)"
             continue
         fi
-        if run_cli "$name" "$HF_FILE" "$backend" "$expected"; then
+        if run_cli "$name" "$HF_FILE" "$backend" "$expected" "$SAMPLE" "$extra"; then
             harness_record pass "${name}"
         else
             harness_record fail "${name} (transcribe)"
         fi
-    done < <(manifest_models "$TOOL" "$MODEL_TIER")
+    done < <(manifest_models "$TOOL" "$MODEL_TIER" | tr '\t' '\037')
 
     harness_summary
 }
@@ -249,7 +259,7 @@ bench_crispasr() {
     detail "crispasr | sample ${SAMPLE}"
     [ -f "$SAMPLE" ] || die "sample not found: $SAMPLE (set SAMPLE= or clone source)"
 
-    while IFS=$'\t' read -r name repo file expected backend tts _; do
+    while IFS=$'\037' read -r name repo file expected backend tts _; do
         [ -n "$name" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
         # shortcut: the benchmark covers transcription only; TTS entries are skipped
@@ -262,7 +272,7 @@ bench_crispasr() {
             continue
         fi
         bench_crispasr_model "$name" "$HF_FILE" "$backend"
-    done < <(manifest_models "$TOOL" "$MODEL_TIER")
+    done < <(manifest_models "$TOOL" "$MODEL_TIER" | tr '\t' '\037')
 
     repo_ref=$(tool_source_ref "$TOOL" "$REF")
     bench_emit "$TOOL" "$repo_ref"
