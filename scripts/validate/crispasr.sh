@@ -49,10 +49,9 @@ run_cli() {
     keywords_present "$RUN_OUTPUT" "$expected"
 }
 
-# Synthesize TTS_TEXT, then transcribe the WAV with the check model: noise or
-# silence from a broken backend fails the keyword check.
-run_tts() {
-    local label=$1 model=$2 backend=$3 text=$4 expected=$5 voice=$6 codec=$7 check=$8 extra=$9
+# Synthesize text into TTS_WAV.
+tts_speak() {
+    local label=$1 model=$2 backend=$3 text=$4 voice=$5 codec=$6 extra=$7
     # fixed seed: sampled speech must transcribe back the same way on every run
     local wav args=(--backend "$backend" -m "$model" --tts "$text" -l en -t "$THREADS" --seed 42)
     [ -z "$voice" ] || args+=(--voice "$voice")
@@ -64,7 +63,6 @@ run_tts() {
     args+=(--tts-output "$wav")
 
     detail "run | ${label} (${backend}, threads=${THREADS})"
-    describe_test "speak (${label}, ${backend})" "WAV transcribes to: ${expected}"
     local err_log rc=0
     err_log=$(_mktmp)
     echo_cmd "$CRISPASR_CLI" "${args[@]}"
@@ -74,7 +72,16 @@ run_tts() {
         return 1
     fi
     detail "run | wav $(harness_file_size "$wav")"
-    run_cli "${label} roundtrip" "$check" "" "$expected" "$wav"
+    TTS_WAV=$wav
+}
+
+# Speak, then transcribe the WAV with the check model: noise or silence from a
+# broken backend fails the keyword check.
+run_tts() {
+    local label=$1 model=$2 backend=$3 text=$4 expected=$5 voice=$6 codec=$7 check=$8 extra=$9
+    describe_test "speak (${label}, ${backend})" "WAV transcribes to: ${expected}"
+    tts_speak "$label" "$model" "$backend" "$text" "$voice" "$codec" "$extra" || return 1
+    run_cli "${label} roundtrip" "$check" "" "$expected" "$TTS_WAV"
 }
 
 run_crispasr() {
@@ -197,7 +204,7 @@ parse_crispasr_warm() {
 # named-stage/realtime output (mode is passed explicitly so a cold run is never
 # labeled warm); cold mode times each fresh process with monotonic wall time.
 bench_crispasr_model() {
-    local name=$1 model=$2 backend=$3 mode runs warmups i
+    local name=$1 model=$2 backend=$3 extra=${4:-} mode runs warmups i
     local args=(-m "$model" -f "$SAMPLE" -nt -t "$THREADS")
     local start end elapsed metric value unit
     [ -z "$backend" ] || args=(--backend "$backend" "${args[@]}")
@@ -206,6 +213,8 @@ bench_crispasr_model() {
         qwen3) args+=(-tp 0) ;;
         *) ;;
     esac
+    # shellcheck disable=SC2206 # extra holds space-separated CLI flags
+    [ -z "$extra" ] || args+=( $extra )
     bench_crispasr_env "$backend"
 
     mode=${BENCH_MODE:-cold}
@@ -241,8 +250,33 @@ bench_crispasr_model() {
     fi
 }
 
+# TTS entries (fields from the bench_crispasr loop): wall time of one synthesis per sample,
+# always cold, without the transcription check.
+bench_crispasr_tts() {
+    local voice="" codec="" model i start end
+    if [ -n "$voice_file" ] && hf_fetch "$voice_repo" "$voice_file"; then voice=$HF_FILE; fi
+    if [ -n "$codec_file" ] && hf_fetch "$codec_repo" "$codec_file"; then codec=$HF_FILE; fi
+    if { [ -n "$voice_file" ] && [ -z "$voice" ]; } || { [ -n "$codec_file" ] && [ -z "$codec" ]; } ||
+        ! hf_fetch "$repo" "$file"; then
+        bench_warn "${name}: model download failed"
+        bench_row "$name" "wall" "n/a" s cold
+        return 0
+    fi
+    model=$HF_FILE
+    for ((i = 0; i < ${BENCH_RUNS:-1}; i++)); do
+        start=$(benchmark_now)
+        if ! tts_speak "$name" "$model" "$backend" "$tts" "$voice" "$codec" "$extra"; then
+            bench_warn "${name}: crispasr synthesis failed"
+            bench_row "$name" "wall" "n/a" s cold
+            continue
+        fi
+        end=$(benchmark_now)
+        bench_row "$name" "wall" "$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.6f", e - s }')" s cold
+    done
+}
+
 bench_crispasr() {
-    local name repo file expected backend repo_ref
+    local name repo file expected backend tts voice_repo voice_file codec_repo codec_file extra companion_repo companion_file repo_ref
     bench_reset
     bench_preamble "$TOOL" "$RUN_BUILD"
     if [ ! -x "$CRISPASR_CLI" ] && [ -x "$BUILD_DIR/bin/crispasr" ]; then
@@ -259,19 +293,29 @@ bench_crispasr() {
     detail "crispasr | sample ${SAMPLE}"
     [ -f "$SAMPLE" ] || die "sample not found: $SAMPLE (set SAMPLE= or clone source)"
 
-    while IFS=$'\037' read -r name repo file expected backend tts _; do
+    while IFS=$'\037' read -r name repo file expected backend tts voice_repo voice_file codec_repo codec_file extra companion_repo companion_file; do
         [ -n "$name" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$name" ] || continue
-        # shortcut: the benchmark covers transcription only; TTS entries are skipped
-        [ -z "$tts" ] || continue
         phase "Bench: ${name}"
         detail "model | ${repo}/${file}"
+        if [ -n "$tts" ]; then
+            bench_crispasr_tts
+            continue
+        fi
+        if [ -n "$companion_file" ]; then
+            if ! hf_fetch "$companion_repo" "$companion_file"; then
+                bench_warn "${name}: companion download failed"
+                bench_row "$name" "wall" "n/a"
+                continue
+            fi
+            extra=${extra//\{companion\}/$HF_FILE}
+        fi
         if ! hf_fetch "$repo" "$file"; then
             bench_warn "${name}: model download failed"
             bench_row "$name" "realtime" "n/a"
             continue
         fi
-        bench_crispasr_model "$name" "$HF_FILE" "$backend"
+        bench_crispasr_model "$name" "$HF_FILE" "$backend" "$extra"
     done < <(manifest_models "$TOOL" "$MODEL_TIER" | tr '\t' '\037')
 
     repo_ref=$(tool_source_ref "$TOOL" "$REF")

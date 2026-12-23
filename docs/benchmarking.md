@@ -41,6 +41,25 @@ Sides run interleaved over `--rounds R` (default 4): odd rounds A then B, even r
 
 Sources and builds are cached under `bench-results/cache/`. A SHA is exported once with `git archive` into `<sha12>/src`; `WORKTREE` is rsynced into `worktree/src` (without `.git`, `/build/`, `/build-*/`) and rebuilt incrementally every run. Build dirs sit next to `src` and are reused.
 
+## 📋 README report
+
+```sh
+./scripts/fork.sh report --host "Intel Mac, discrete AMD GPU (16 GB)"
+./scripts/fork.sh report --host "..." --tools llama-cpp --runs 5
+```
+
+Builds each model-serving tool against the fork and runs `dist.sh validate <tool> --type performance --tier full`, one tool at a time, then rewrites the table between `<!-- benchmarks:start -->` and `<!-- benchmarks:end -->` in `README.md` (`--readme FILE` for another file). `--host` is the hardware line above the table; it is never read from the machine. Each result is the median of `--runs` samples (default 3); a model without valid samples shows `failed`, and the command exits nonzero if a tool failed.
+
+| Tool | Workload | Mode |
+| --- | --- | --- |
+| `llama-cpp` completion and MTP models | `llama-bench -p 512 -n 128`, t/s | warm: in-process repetitions |
+| `llama-cpp` vision, TTS, ASR, embedding models | one validation run, without the output check | cold, model load included |
+| `stable-diffusion-cpp` | one image or video at the manifest size and steps | cold |
+| `crispasr` | transcribe `samples/jfk.wav` (with the entry's args, e.g. diarization), or speak one sentence | cold |
+| `acestep-cpp` | one song, LM plus synthesis | cold |
+
+The `ggml` tool is left out: it measures single ops, not models. The per-tool JSON artifacts stay in `bench-results/report-<UTC>-<pid>/`.
+
 ## 🔍 Reading the verdict
 
 `benchmark.py ab results.jsonl` groups samples by case and metric, takes the per-side median and a robust spread (MAD / median), and reports the change of B against A in percent. The verdict is direction-aware:

@@ -421,6 +421,133 @@ def _cmd_ab(path: str) -> None:
     )
 
 
+# --- README report ---
+
+README_START = "<!-- benchmarks:start -->"
+README_END = "<!-- benchmarks:end -->"
+
+_LLAMA_TASKS = {
+    "vision": "describe an image",
+    "tts": "speak one sentence",
+    "asr": "transcribe a clip",
+    "embed": "embed three sentences",
+}
+
+
+def _medians(artifact: dict[str, Any]) -> dict[tuple[str, str], tuple[float, str]]:
+    return {
+        (s["model"], s["metric"]): (s["median"], s["unit"])
+        for s in artifact["series"]
+        if s["valid"]
+    }
+
+
+def _cell(
+    entry: dict[str, Any], tool: str, med: dict[tuple[str, str], tuple[float, str]]
+) -> tuple[str, str]:
+    """Workload and result cells for one manifest entry; result is "failed" without samples."""
+    name = entry["name"]
+
+    def get(metric: str) -> float | None:
+        hit = med.get((name, metric))
+        return hit[0] if hit else None
+
+    if tool == "llama-cpp":
+        if entry.get("mode") in _LLAMA_TASKS:
+            s = get("s/run")
+            return _LLAMA_TASKS[entry["mode"]], "failed" if s is None else f"{s:.1f} s"
+        pp, tg = get("pp512 t/s"), get("tg128 t/s")
+        if pp is None or tg is None:
+            return "pp512 / tg128", "failed"
+        return "pp512 / tg128", f"{pp:.0f} / {tg:.1f} t/s"
+    if tool == "stable-diffusion-cpp":
+        kind = "video" if "vid_gen" in entry.get("args", "") else "image"
+        s = get("s/image")
+        return (
+            f"{entry['width']}x{entry['height']} {kind}, {entry['steps']} steps",
+            "failed" if s is None else f"{s:.1f} s",
+        )
+    if tool == "crispasr":
+        if entry.get("tts"):
+            s = get("wall")
+            return "speak one sentence", "failed" if s is None else f"{s:.2f} s"
+        rt = get("realtime")
+        if rt is not None:
+            return "transcribe jfk.wav (11 s)", f"{rt:.1f}x realtime"
+        s = get("wall")
+        return "transcribe jfk.wav (11 s)", "failed" if s is None else f"{s:.2f} s"
+    if tool == "acestep-cpp":
+        s = get("s/total")
+        return (
+            f"{entry['duration']:g} s song, {entry['steps']} steps",
+            "failed" if s is None else f"{s:.0f} s",
+        )
+    raise ValueError(f"no README layout for tool {tool}")
+
+
+def _model_file(entry: dict[str, Any]) -> str:
+    raw = entry.get("file") or entry.get("file_tpl") or entry.get("dit", "")
+    return raw.replace("{quant}", "Q8_0").rsplit("/", 1)[-1]
+
+
+def readme_table(artifacts: Sequence[dict[str, Any]], manifest: dict[str, Any], header: str) -> str:
+    """README block for the full-tier models of each artifact's tool, markers included."""
+    lines = [
+        README_START,
+        "",
+        header,
+        "",
+        "| Tool | Model | File | Workload | Result |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for artifact in artifacts:
+        tool = artifact["metadata"]["tool"]
+        med = _medians(artifact)
+        for entry in manifest["tools"][tool]["models"]["full"]:
+            workload, result = _cell(entry, tool, med)
+            lines.append(
+                f"| {tool} | {entry['name']} | `{_model_file(entry)}` | {workload} | {result} |"
+            )
+    lines += ["", README_END]
+    return "\n".join(lines)
+
+
+def readme_update(text: str, block: str) -> str:
+    """Replace the README's marker-delimited block; both markers must be present once."""
+    if text.count(README_START) != 1 or text.count(README_END) != 1:
+        raise ValueError(f"README needs exactly one {README_START} and one {README_END}")
+    head, rest = text.split(README_START)
+    _, tail = rest.split(README_END)
+    return head + block + tail
+
+
+def _cmd_readme(rest: list[str]) -> None:
+    opts: dict[str, str] = {}
+    paths: list[str] = []
+    while rest:
+        arg = rest.pop(0)
+        if arg in ("--manifest", "--readme", "--header"):
+            if not rest:
+                _usage_error(f"{arg} requires a value")
+            opts[arg] = rest.pop(0)
+        else:
+            paths.append(arg)
+    if "--manifest" not in opts or "--readme" not in opts or not paths:
+        _usage_error("readme needs --manifest FILE --readme FILE [--header TEXT] ARTIFACT.json ...")
+    manifest = json.loads(Path(opts["--manifest"]).read_text(encoding="utf-8"))
+    artifacts = [json.loads(Path(p).read_text(encoding="utf-8")) for p in paths]
+    readme = Path(opts["--readme"])
+    try:
+        block = readme_table(artifacts, manifest, opts.get("--header", ""))
+        readme.write_text(
+            readme_update(readme.read_text(encoding="utf-8"), block), encoding="utf-8"
+        )
+    except (KeyError, ValueError) as exc:
+        print(f"readme: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+    print(block)
+
+
 # --- CLI ---
 
 
@@ -461,7 +588,8 @@ def _read_observations(stream: TextIO, meta: dict[str, Any]) -> list[dict[str, A
 def _usage_error(message: str) -> None:
     print(f"benchmark.py: {message}", file=sys.stderr)
     print(
-        "usage: benchmark.py now | stats [VALUE ...] | aggregate [--meta JSON] | ab RESULTS.jsonl",
+        "usage: benchmark.py now | stats [VALUE ...] | aggregate [--meta JSON] | ab RESULTS.jsonl"
+        " | readme --manifest FILE --readme FILE [--header TEXT] ARTIFACT.json ...",
         file=sys.stderr,
     )
     raise SystemExit(2)
@@ -512,6 +640,9 @@ def main(argv: list[str] | None = None, stdin: TextIO | None = None) -> None:
         if len(rest) != 1:
             _usage_error("ab takes exactly one RESULTS.jsonl path")
         _cmd_ab(rest[0])
+        return
+    if cmd == "readme":
+        _cmd_readme(rest)
         return
     _usage_error(f"unknown command: {cmd}")
 
