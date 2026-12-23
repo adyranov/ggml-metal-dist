@@ -53,6 +53,7 @@ Builds each model-serving tool against the fork and runs `dist.sh validate <tool
 | Tool | Workload | Mode |
 | --- | --- | --- |
 | `llama-cpp` completion and MTP models | `llama-bench -p 512 -n 128`, t/s | warm: in-process repetitions |
+| `llama-cpp` MTP models, also | greedy chat answer to the manifest prompt through `llama-server`, without and with MTP drafting (3 drafts, `--spec-draft-p-min 0.6`), t/s | warm: one server per setting, one unrecorded request first |
 | `llama-cpp` vision, TTS, ASR, embedding models | one validation run, without the output check | cold, model load included |
 | `stable-diffusion-cpp` | one image or video at the manifest size and steps | cold |
 | `crispasr` | transcribe `samples/jfk.wav` (with the entry's args, e.g. diarization), or speak one sentence | cold |

@@ -457,9 +457,15 @@ def _cell(
             s = get("s/run")
             return _LLAMA_TASKS[entry["mode"]], "failed" if s is None else f"{s:.1f} s"
         pp, tg = get("pp512 t/s"), get("tg128 t/s")
-        if pp is None or tg is None:
-            return "pp512 / tg128", "failed"
-        return "pp512 / tg128", f"{pp:.0f} / {tg:.1f} t/s"
+        bench = "failed" if pp is None or tg is None else f"{pp:.0f} / {tg:.1f}"
+        if entry.get("mode") != "mtp":
+            return "pp512 / tg128", bench if bench == "failed" else f"{bench} t/s"
+        chat = [get(m) for m in ("chat t/s", "chat mtp t/s")]
+        drafts = " / ".join("failed" if v is None else f"{v:.0f}" for v in chat)
+        return (
+            f"pp512 / tg128; {entry.get('n_predict', 256)}-token chat answer, without / with MTP",
+            f"{bench}; {drafts} t/s",
+        )
     if tool == "stable-diffusion-cpp":
         kind = "video" if "vid_gen" in entry.get("args", "") else "image"
         s = get("s/image")
