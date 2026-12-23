@@ -11,7 +11,7 @@ Metal-enabled [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.
 
 ```sh
 ./scripts/dist.sh validate stable-diffusion-cpp            # SDXS-512 single GGUF (~650 MB), 1 step
-./scripts/dist.sh validate stable-diffusion-cpp --full    # Z-Image-Turbo, FLUX.2-klein, Qwen-Image, Wan2.2 video
+./scripts/dist.sh validate stable-diffusion-cpp --full    # Z-Image-Turbo, FLUX.3 Klein, Qwen-Image, Wan2.2 video
 ./scripts/dist.sh validate stable-diffusion-cpp --type performance --bin-dir /path/to/bin --no-build > bench.txt
 ```
 

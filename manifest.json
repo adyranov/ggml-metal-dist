@@ -172,14 +172,15 @@
             "expect": ""
           },
           {
-            "name": "Gemma-4-12B-it",
-            "repo": "unsloth/gemma-4-12b-it-GGUF",
-            "file": "gemma-4-12b-it-UD-Q4_K_XL.gguf",
+            "name": "Gemma-4-26B-A4B-it",
+            "repo": "unsloth/gemma-4-26B-A4B-it-qat-GGUF",
+            "file": "gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf",
             "samplers": "--temp 1.0 --top-p 0.95 --top-k 64 --min-p 0",
             "ctx": 4096,
             "n_predict": 200,
             "prompt": "Explain step by step why the sky appears blue. Keep it under 150 words.",
-            "expect": ""
+            "expect": "",
+            "license": "Gemma"
           },
           {
             "name": "Nanbeige4.3-3B",
@@ -376,18 +377,18 @@
             "license": "Apache-2.0"
           },
           {
-            "name": "flux2-klein-4b",
-            "family": "flux2",
-            "repo": "leejet/FLUX.2-klein-4B-GGUF",
-            "file_tpl": "flux-2-klein-4b-{quant}.gguf",
-            "steps": 4,
+            "name": "flux3-image-klein",
+            "family": "flux3",
+            "repo": "leejet/flux-3-image-klein-GGUF",
+            "file_tpl": "flux3-image-klein-{quant}.gguf",
+            "steps": 16,
             "cfg": 1.0,
             "neg": false,
             "prompt": "A cinematic photograph of an astronaut in a neon Tokyo ramen bar at night.",
             "width": 1024,
             "height": 1024,
             "min_bytes": 10000,
-            "license": "Apache-2.0",
+            "license": "flux-kommunity-license",
             "encoders": [
               {
                 "flag": "vae",
@@ -396,8 +397,8 @@
               },
               {
                 "flag": "llm",
-                "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
-                "file": "Qwen3-4B-Instruct-2507-{llm_quant}.gguf"
+                "repo": "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+                "file": "Qwen3VL-4B-Instruct-{llm_quant}.gguf"
               }
             ]
           },
@@ -534,13 +535,6 @@
             "license": "Apache-2.0"
           },
           {
-            "name": "qwen3-asr-0.6b",
-            "backend": "qwen3",
-            "repo": "cstr/qwen3-asr-0.6b-GGUF",
-            "file": "qwen3-asr-0.6b-q4_k.gguf",
-            "expected": "country fellow americans"
-          },
-          {
             "name": "whisper-large-v3-turbo",
             "backend": "",
             "repo": "ggerganov/whisper.cpp",
@@ -597,6 +591,18 @@
             "codec_file": "qwen3-tts-tokenizer-12hz.gguf",
             "args": "--i-have-rights",
             "license": "Apache-2.0"
+          },
+          {
+            "name": "omnivoice",
+            "repo": "cstr/omnivoice-GGUF",
+            "file": "omnivoice-q8_0.gguf",
+            "expected": "quick brown fox lazy dog",
+            "backend": "omnivoice",
+            "tts": "The quick brown fox jumps over the lazy dog.",
+            "codec_repo": "cstr/omnivoice-GGUF",
+            "codec_file": "omnivoice-tokenizer-f16.gguf",
+            "args": "--speaker-identity synthetic",
+            "license": "OmniVoice and Boson tokenizer terms"
           }
         ]
       }
