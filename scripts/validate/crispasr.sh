@@ -220,10 +220,10 @@ bench_crispasr_model() {
     mode=${BENCH_MODE:-cold}
     runs=${BENCH_RUNS:-1}
     warmups=${BENCH_WARMUPS:-0}
+    for ((i = 0; i < warmups; i++)); do
+        run_capture "$CRISPASR_CLI" "${args[@]}" </dev/null || true
+    done
     if [ "$mode" = warm ]; then
-        for ((i = 0; i < warmups; i++)); do
-            run_capture "$CRISPASR_CLI" "${args[@]}" </dev/null || true
-        done
         for ((i = 0; i < runs; i++)); do
             if ! run_capture "$CRISPASR_CLI" "${args[@]}" </dev/null; then
                 bench_warn "${name}: crispasr run failed"
@@ -263,6 +263,9 @@ bench_crispasr_tts() {
         return 0
     fi
     model=$HF_FILE
+    for ((i = 0; i < ${BENCH_WARMUPS:-0}; i++)); do
+        tts_speak "$name" "$model" "$backend" "$tts" "$voice" "$codec" "$extra" || true
+    done
     for ((i = 0; i < ${BENCH_RUNS:-1}; i++)); do
         start=$(benchmark_now)
         if ! tts_speak "$name" "$model" "$backend" "$tts" "$voice" "$codec" "$extra"; then

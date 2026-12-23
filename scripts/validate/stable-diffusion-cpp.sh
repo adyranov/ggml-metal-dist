@@ -94,7 +94,7 @@ bench_warm_unsupported() {
 bench_sd() {
     local repo_ref name family repo file_tpl steps cfg neg prompt width height min_bytes sd_args file diff_path extra out
     local args=() start wall elapsed i
-    local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1}
+    local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1} warmups=${BENCH_WARMUPS:-0}
     bench_reset
     bench_preamble "$TOOL" "$RUN_BUILD"
     [ -x "$SD_CLI" ] || die "sd-cli not found at $SD_CLI"
@@ -137,6 +137,10 @@ bench_sd() {
             bench_warm_unsupported "$name"
             continue
         fi
+        for ((i = 1; i <= warmups; i++)); do
+            detail "run | warm-up (${i}/${warmups})"
+            run_capture "$SD_CLI" "${args[@]}" </dev/null || true
+        done
         for ((i = 1; i <= runs; i++)); do
             rm -f "$out"
             detail "run | benchmark (${i}/${runs}) → ${out}"
