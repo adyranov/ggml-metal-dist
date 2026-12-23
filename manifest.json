@@ -231,16 +231,27 @@
           },
           {
             "name": "Qwen4-35B-A3B",
-            "repo": "unsloth/Qwen4-35B-A3B-GGUF",
-            "file": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-*-of-00002.gguf",
+            "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+            "file": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+            "shard": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
             "samplers": "--reasoning off --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0",
             "ctx": 4096,
             "n_predict": 256,
             "prompt": "Write a Python function nth_fibonacci(n) using memoization.",
             "expect": "def",
-            "args": "-ncmoe 10",
             "license": "Apache-2.0",
             "mode": "mtp"
+          },
+          {
+            "name": "Inkling-2-Mini",
+            "repo": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+            "file": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+            "samplers": "--temp 0.7 --top-p 0.95",
+            "ctx": 4096,
+            "n_predict": 512,
+            "prompt": "Write a Python function nth_fibonacci(n) using memoization.",
+            "expect": "def",
+            "license": "Apache-2.0"
           },
           {
             "name": "Qwen3-TTS-1.7B",

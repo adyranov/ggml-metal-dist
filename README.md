@@ -45,6 +45,44 @@ Validation builds each tool from its pinned upstream ref, runs a real inference 
 
 All validation is best-effort and can't cover the full spectrum of Mac GPUs. Any given GPU model — Apple Silicon or Intel + AMD, and older or less common Radeon parts in particular — may not have been exercised directly: it may work, but isn't guaranteed.
 
+## 📊 Benchmarks
+
+Every model of the full validation tier, built against the `metal-intel-mac` ggml fork and run on the GPU. LLMs report `llama-bench` prompt processing (512 tokens) and generation (128 tokens) throughput; every other row is the end-to-end wall time of one run, model load included. How the numbers are produced: [`docs/benchmarking.md`](docs/benchmarking.md#-readme-report).
+
+<!-- benchmarks:start -->
+
+Intel Mac, discrete AMD GPU (16 GB) · ggml fork `67ebd78a8947` · 2026-12-23 · median of 3 runs. Regenerate with `./scripts/fork.sh report`.
+
+| Tool | Model | File | Workload | Result |
+| --- | --- | --- | --- | --- |
+| llama-cpp | Qwen3.5-9B | `Qwen3.5-9B-UD-Q6_K_XL.gguf` | pp512 / tg128 | 883 / 57.7 t/s |
+| llama-cpp | Gemma-4-12B-it | `gemma-4-12b-it-UD-Q4_K_XL.gguf` | pp512 / tg128 | 630 / 55.5 t/s |
+| llama-cpp | Nanbeige4.3-3B | `Nanbeige4.3-3B-Q4_K_M.gguf` | pp512 / tg128 | 1055 / 94.1 t/s |
+| llama-cpp | MiniCPM5-15B-A2.5B | `MiniCPM5-15B-A2.5B-Q4_K_M.gguf` | pp512 / tg128 | 1903 / 181.3 t/s |
+| llama-cpp | Gemma-4-E4B-it-vision | `gemma-4-E4B-it-Q4_0.gguf` | describe an image | 3.3 s |
+| llama-cpp | Qwen3-Embedding-0.6B | `Qwen3-Embedding-0.6B-Q8_0.gguf` | embed three sentences | 2.3 s |
+| llama-cpp | Qwen4-35B-A3B | `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf` | pp512 / tg128 | 967 / 86.4 t/s |
+| llama-cpp | Inkling-2-Mini | `Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf` | pp512 / tg128 | 748 / 73.2 t/s |
+| llama-cpp | Qwen3-TTS-1.7B | `Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf` | speak one sentence | 2.8 s |
+| llama-cpp | ZONOS3-Mini | `ZONOS3-Mini-Q8_0.gguf` | speak one sentence | 1.5 s |
+| llama-cpp | Qwen3-ASR-1.7B | `Qwen3-ASR-1.7B-Q8_0.gguf` | transcribe a clip | 3.5 s |
+| stable-diffusion-cpp | z-image-turbo | `z_image_turbo-Q8_0.gguf` | 1024x1024 image, 8 steps | 49.1 s |
+| stable-diffusion-cpp | flux2-klein-4b | `flux-2-klein-4b-Q8_0.gguf` | 1024x1024 image, 4 steps | 23.2 s |
+| stable-diffusion-cpp | qwen-image-2.1-turbo | `qwen-image-2.1-turbo-Q4_K_M.gguf` | 1024x1024 image, 8 steps | 71.8 s |
+| stable-diffusion-cpp | wan2.2-ti2v-5b | `Wan2.2-TI2V-5B-Q4_K_M.gguf` | 704x416 video, 20 steps | 80.1 s |
+| crispasr | parakeet-tdt-0.6b-v3 | `parakeet-tdt-0.6b-v3-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.80 s |
+| crispasr | cohere-transcribe-2.0 | `cohere-transcribe-2-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.71 s |
+| crispasr | qwen3-asr-0.6b | `qwen3-asr-0.6b-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.82 s |
+| crispasr | whisper-large-v3-turbo | `ggml-large-v3-turbo.bin` | transcribe jfk.wav (11 s) | 1.51 s |
+| crispasr | cohere-transcribe-2.0-nano | `cohere-transcribe-2-nano-q8_0.gguf` | transcribe jfk.wav (11 s) | 0.50 s |
+| crispasr | nemotron-3.5-asr-streaming-0.6b | `nemotron-3.5-asr-streaming-0.6b-q8_0.gguf` | transcribe jfk.wav (11 s) | 1.34 s |
+| crispasr | parakeet-tdt-0.6b-v3-diarize | `parakeet-tdt-0.6b-v3-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.90 s |
+| crispasr | kokoro-82m | `kokoro-82m-q8_0.gguf` | speak one sentence | 1.87 s |
+| crispasr | qwen3-tts-1.7b | `qwen3-tts-12hz-1.7b-base-q8_0.gguf` | speak one sentence | 1.95 s |
+| acestep-cpp | acestep-turbo-4B | `acestep-v15-turbo-Q8_0.gguf` | 60 s song, 8 steps | 20 s |
+
+<!-- benchmarks:end -->
+
 ## 🧰 Prerequisites (build & develop)
 
 | Need it for | Install |

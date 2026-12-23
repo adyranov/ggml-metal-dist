@@ -35,6 +35,25 @@ if [ "$MODEL_TIER" = smoke ]; then
 else
     CTX=${CTX:-4096}
 fi
+# manifest "shard" of the model being run, set by the model loops
+SHARD=
+
+# Resolve the model into GGUF_PATH. A shard is linked next to the model under the second
+# split's name, so every binary (llama-bench has no --ple) loads it as part of the model.
+resolve_model() {
+    local repo=$1 pat=$2 first base dir
+    resolve_hf_gguf "$repo" "$pat" || return 1
+    [ -n "$SHARD" ] || return 0
+    first=$GGUF_PATH
+    base=$(basename "$first" -00001-of-00002.gguf)
+    [ "$base" != "$(basename "$first")" ] || { bench_warn "${pat}: a shard needs a *-00001-of-00002.gguf model"; return 1; }
+    resolve_hf_gguf "$repo" "$SHARD" || return 1
+    dir=$VALIDATE_WORK/shards/$base
+    mkdir -p "$dir"
+    ln -sf "$first" "$dir/${base}-00001-of-00002.gguf"
+    ln -sf "$GGUF_PATH" "$dir/${base}-00002-of-00002.gguf"
+    GGUF_PATH=$dir/${base}-00001-of-00002.gguf
+}
 
 run_cli() {
     local label=$1 gguf=$2 np=$3 prompt=$4 expect=$5 ctx=$6 mode=$7
@@ -71,7 +90,7 @@ stage_model() {
     shift 7
     phase "Model: ${label}"
     detail "model | ${repo}"
-    if ! resolve_hf_gguf "$repo" "$pat"; then
+    if ! resolve_model "$repo" "$pat"; then
         harness_record fail "${label} (download)"
         return 0
     fi
@@ -237,7 +256,7 @@ stage_mode() {
     local gguf mmproj_path="" ok=0
     phase "Model: ${label}"
     detail "model | ${repo}"
-    if ! resolve_hf_gguf "$repo" "$pat"; then
+    if ! resolve_model "$repo" "$pat"; then
         harness_record fail "${label} (download)"
         return 0
     fi
@@ -358,20 +377,46 @@ bench_llama_warm() {
     done <<< "$parsed"
 }
 
+# Modes without a llama-bench workload are timed end to end, one validation run per sample
+# (cold). The expected-output check is skipped: for TTS it transcribes the audio back.
+bench_llama_task() {
+    local kind=$1 label=$2 i fails start end
+    shift 2
+    for ((i = 0; i < ${BENCH_RUNS:-1}; i++)); do
+        fails=$FAIL
+        start=$(benchmark_now)
+        stage_mode "$kind" "$label" "$@"
+        end=$(benchmark_now)
+        if [ "$FAIL" = "$fails" ]; then
+            bench_row "$label" "s/run" "$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.3f", e - s }')" s cold
+        else
+            bench_row "$label" "s/run" "n/a" s cold
+        fi
+    done
+}
+
 bench_llama() {
-    local repo_ref label repo pat samplers ctx np prompt expect args
+    local repo_ref label repo pat samplers ctx np prompt expect args kind mmproj media
     local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1} warmups=${BENCH_WARMUPS:-0}
     bench_reset
+    harness_reset
     bench_preamble "$TOOL" "$RUN_BUILD"
     [ -x "$LLAMA_BENCH" ] || die "llama-bench not found at $LLAMA_BENCH"
 
-    while IFS=$'\037' read -r label repo pat samplers ctx np prompt expect args mode _; do
+    while IFS=$'\037' read -r label repo pat samplers ctx np prompt expect args kind mmproj media SHARD; do
         [ -n "$label" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$label" ] || continue
-        case "$mode" in vision | tts | asr | embed) continue ;; *) ;; esac
         phase "Bench: ${label}"
+        case "$kind" in
+            vision | tts | asr | embed)
+                # shellcheck disable=SC2086
+                bench_llama_task "$kind" "$label" "$repo" "$pat" "$mmproj" "$media" "$ctx" "$np" "$prompt" "" $samplers $args
+                continue
+                ;;
+            *) ;;
+        esac
         detail "model | ${repo}"
-        if ! resolve_hf_gguf "$repo" "$pat"; then
+        if ! resolve_model "$repo" "$pat"; then
             bench_warn "${label}: model download failed"
             bench_row "$label" "pp512 t/s" "n/a" "t/s" "$mode"
             bench_row "$label" "tg128 t/s" "n/a" "t/s" "$mode"
@@ -398,7 +443,7 @@ run_llama() {
     [ -x "$LLAMA_COMPLETION" ] || die "llama-completion not found at $LLAMA_COMPLETION"
 
     # empty fields must keep their place, and TAB is an IFS whitespace character that read collapses
-    while IFS=$'\037' read -r label repo pat samplers ctx np prompt expect args mode mmproj media; do
+    while IFS=$'\037' read -r label repo pat samplers ctx np prompt expect args mode mmproj media SHARD; do
         [ -n "$label" ] || continue
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$label" ] || continue
         if [ -n "$mode" ]; then

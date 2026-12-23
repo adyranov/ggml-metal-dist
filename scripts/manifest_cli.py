@@ -120,8 +120,10 @@ MODEL_FIELDS: dict[str, list[str]] = {
     # empty (completion), vision (llama-mtmd-cli with "mmproj_file" on "media", a path in the
     # llama.cpp source tree), embed, tts (llama-tts with "mmproj_file"; a non-empty "expect" is
     # checked on the transcribed output), asr ("media" through llama-server's
-    # /v1/audio/transcriptions) or mtp (MTP drafting through llama-server). Only completion and
-    # mtp models are benchmarked.
+    # /v1/audio/transcriptions) or mtp (MTP drafting through llama-server). Completion and mtp
+    # models are benchmarked with llama-bench, the other modes by the wall time of their run.
+    # "shard" is a file of the same repo loaded as the model's second split (e.g. an n-gram
+    # table shared by every build of a model).
     "llama-cpp": [
         "name",
         "repo",
@@ -135,6 +137,7 @@ MODEL_FIELDS: dict[str, list[str]] = {
         "mode",
         "mmproj_file",
         "media",
+        "shard",
     ],
     "stable-diffusion-cpp": [
         "name",
@@ -429,8 +432,9 @@ def _hf_pairs_for_entry(tool: str, tier: str, entry: dict) -> list[tuple[str, st
     pairs: list[tuple[str, str]] = []
     if tool in ("llama-cpp", "crispasr"):
         pairs.append((entry["repo"], entry["file"]))
-        if entry.get("mmproj_file"):
-            pairs.append((entry["repo"], entry["mmproj_file"]))
+        for key in ("mmproj_file", "shard"):
+            if entry.get(key):
+                pairs.append((entry["repo"], entry[key]))
         for key in ("voice", "codec", "companion"):
             if entry.get(f"{key}_file"):
                 pairs.append((entry[f"{key}_repo"], entry[f"{key}_file"]))

@@ -546,5 +546,116 @@ class AbCliTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 2)
 
 
+def _artifact(tool: str, rows: list[tuple[str, str, float]]) -> dict:
+    series = [
+        {"model": m, "metric": metric, "mode": "cold", "unit": "s", "median": v, "valid": True}
+        for m, metric, v in rows
+    ]
+    return {"metadata": {"tool": tool}, "series": series}
+
+
+class ReadmeTests(unittest.TestCase):
+    MANIFEST = {
+        "tools": {
+            "llama-cpp": {
+                "models": {
+                    "full": [
+                        {"name": "lm", "file": "dir/lm-Q4_K_M.gguf"},
+                        {"name": "speak", "file": "tts.gguf", "mode": "tts"},
+                        {"name": "broken", "file": "x.gguf"},
+                    ]
+                }
+            },
+            "stable-diffusion-cpp": {
+                "models": {
+                    "full": [
+                        {
+                            "name": "img",
+                            "file_tpl": "img-{quant}.gguf",
+                            "width": 512,
+                            "height": 512,
+                            "steps": 8,
+                        },
+                        {
+                            "name": "vid",
+                            "file_tpl": "v.gguf",
+                            "width": 704,
+                            "height": 416,
+                            "steps": 20,
+                            "args": "-M vid_gen",
+                        },
+                    ]
+                }
+            },
+        }
+    }
+
+    def test_table_rows_follow_manifest_order(self) -> None:
+        arts = [
+            _artifact(
+                "llama-cpp",
+                [("lm", "pp512 t/s", 1100.4), ("lm", "tg128 t/s", 92.25), ("speak", "s/run", 3.21)],
+            ),
+            _artifact(
+                "stable-diffusion-cpp", [("img", "s/image", 12.34), ("vid", "s/image", 300.0)]
+            ),
+        ]
+        block = benchmark.readme_table(arts, self.MANIFEST, "host line")
+        rows = [line for line in block.splitlines() if line.startswith("| ") and "---" not in line][
+            1:
+        ]
+        self.assertEqual(
+            rows,
+            [
+                "| llama-cpp | lm | `lm-Q4_K_M.gguf` | pp512 / tg128 | 1100 / 92.2 t/s |",
+                "| llama-cpp | speak | `tts.gguf` | speak one sentence | 3.2 s |",
+                "| llama-cpp | broken | `x.gguf` | pp512 / tg128 | failed |",
+                "| stable-diffusion-cpp | img | `img-Q8_0.gguf` | 512x512 image, 8 steps"
+                " | 12.3 s |",
+                "| stable-diffusion-cpp | vid | `v.gguf` | 704x416 video, 20 steps | 300.0 s |",
+            ],
+        )
+        self.assertIn("host line", block)
+
+    def test_update_replaces_only_the_marked_block(self) -> None:
+        text = f"intro\n{benchmark.README_START}\nold\n{benchmark.README_END}\noutro\n"
+        new = benchmark.readme_update(
+            text, f"{benchmark.README_START}\nnew\n{benchmark.README_END}"
+        )
+        self.assertEqual(
+            new, f"intro\n{benchmark.README_START}\nnew\n{benchmark.README_END}\noutro\n"
+        )
+
+    def test_update_needs_both_markers(self) -> None:
+        with self.assertRaises(ValueError):
+            benchmark.readme_update("no markers", "x")
+
+    def test_cli_writes_readme(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "m.json").write_text(json.dumps(self.MANIFEST))
+            (d / "a.json").write_text(
+                json.dumps(
+                    _artifact("llama-cpp", [("lm", "pp512 t/s", 10.0), ("lm", "tg128 t/s", 2.0)])
+                )
+            )
+            (d / "R.md").write_text(f"x\n{benchmark.README_START}\n{benchmark.README_END}\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                benchmark.main(
+                    [
+                        "readme",
+                        "--manifest",
+                        str(d / "m.json"),
+                        "--readme",
+                        str(d / "R.md"),
+                        str(d / "a.json"),
+                    ]
+                )
+            self.assertIn(
+                "| llama-cpp | lm | `lm-Q4_K_M.gguf` | pp512 / tg128 | 10 / 2.0 t/s |",
+                (d / "R.md").read_text(),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

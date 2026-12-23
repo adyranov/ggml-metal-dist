@@ -49,6 +49,24 @@ interleaved in rounds: odd rounds A then B, even rounds B then A.
     --dry-run        print the plan without building or running
 EOF
             ;;
+        report)
+            cat << 'EOF'
+Usage: fork.sh report --host LABEL [--fork DIR] [--tools a,b] [--runs N] [--readme FILE] [--dry-run]
+
+Benchmark every full-tier model of the model-serving tools (llama-cpp,
+stable-diffusion-cpp, crispasr, acestep-cpp) against the fork, one tool at a
+time, and write the table between the benchmark markers of README.md.
+llama-cpp runs llama-bench in-process repetitions (warm); every other workload
+is timed end to end, model load included (cold). Each result is the median.
+
+    --host LABEL  hardware line printed above the table, e.g. "Intel Mac, discrete AMD GPU (16 GB)"
+    --fork DIR    ggml fork checkout (default: ../ggml next to this repo)
+    --tools a,b   only these tools (the table keeps only their rows)
+    --runs N      samples per model (default 3)
+    --readme FILE file to update (default: README.md of this repo)
+    --dry-run     print the plan without building or running
+EOF
+            ;;
         *)
             cat << 'EOF'
 Usage: fork.sh <command> [options]
@@ -57,6 +75,7 @@ Commands:
     smoke   build-validate every manifest tool against the fork (smoke tier)
     full    same, full tier
     ab      A/B two fork variants (ops or llama level)
+    report  benchmark every full-tier model and update the README table
 
 Each run writes bench-results/<cmd>-<UTC>-<pid>/ (manifest.json, state.json,
 results.jsonl, summary.txt, logs/). Try: fork.sh <command> --help
@@ -76,6 +95,10 @@ MODELS=Qwen3.5-9B,MiniCPM5-15B-A2.5B
 FA=auto
 ROUNDS=4
 REPS=
+RUNS=3
+HOST=
+README=$DIST_ROOT/README.md
+REPORT_TOOLS="llama-cpp stable-diffusion-cpp crispasr acestep-cpp"
 ENV_A=
 ENV_B=
 OPTS=" "
@@ -86,7 +109,7 @@ optval() { [ $# -ge 2 ] || die "$1 requires a value"; }
 parse_args() {
     while [ $# -gt 0 ]; do
         case "$1" in
-            --fork | --tools | --level | --ops | --filter | --models | --fa | --rounds | --reps)
+            --fork | --tools | --level | --ops | --filter | --models | --fa | --rounds | --reps | --runs | --host | --readme)
                 optval "$@"
                 printf -v "$(printf '%s' "${1#--}" | tr '[:lower:]' '[:upper:]')" '%s' "$2"
                 OPTS+="${1#--} "
@@ -539,12 +562,81 @@ cmd_ab() {
     return "$rc"
 }
 
+# --- report ---
+
+cmd_report() {
+    local t mode rc failed=0 rev header
+    local -a selected=() artifacts=()
+    allow fork tools runs host readme
+    [ -n "$HOST" ] || die "report needs --host LABEL (the hardware line printed above the table)"
+    [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] || die "invalid --runs: ${RUNS}"
+    [ -f "$README" ] || die "README not found: ${README}"
+    resolve_fork
+    for t in $REPORT_TOOLS; do
+        [ -z "$TOOLS" ] || case ",${TOOLS}," in *",${t},"*) ;; *) continue ;; esac
+        selected+=("$t")
+    done
+    if [ -n "$TOOLS" ]; then
+        for t in ${TOOLS//,/ }; do
+            case " $REPORT_TOOLS " in *" $t "*) ;; *) die "report covers: ${REPORT_TOOLS}" ;; esac
+        done
+    fi
+    rev=$(fork_head)
+
+    if [ "$DRY_RUN" = 1 ]; then
+        printf 'fork:   %s @ %s\nreadme: %s\n' "$FORK" "$rev" "$README"
+        for t in "${selected[@]}"; do
+            mode=cold
+            [ "$t" != llama-cpp ] || mode=warm
+            printf 'GGML_SOURCE_DIR=%s ./scripts/dist.sh validate %s --type compile\n' "$FORK" "$t"
+            printf './scripts/dist.sh validate %s --type performance --tier full --bin-dir %s' "$t" "$(tool_work_dir "$t")/build/bin"
+            printf ' --bench-mode %s --runs %s --bench-output <run>/%s.json\n' "$mode" "$RUNS" "$t"
+        done
+        return 0
+    fi
+
+    start_run
+    ensure_cmake
+    export GGML_SOURCE_DIR=$FORK
+    for t in "${selected[@]}"; do
+        mode=cold
+        [ "$t" != llama-cpp ] || mode=warm
+        write_state bench "$t"
+        phase "fork report: ${t}"
+        rc=0
+        # performance runs never build: compile against the fork, then bench that build
+        run_logged "$LOGS/build-${t}.log" "$DIST" validate "$t" --type compile || rc=$?
+        if [ "$rc" -eq 0 ]; then
+            "$DIST" validate "$t" --type performance --tier full --bin-dir "$(tool_work_dir "$t")/build/bin" \
+                --bench-mode "$mode" --runs "$RUNS" --bench-output "$RUN_DIR/${t}.json" 2>&1 |
+                tee "$LOGS/${t}.log" >&2 || rc=$?
+        fi
+        if [ "$rc" -eq 0 ] && [ -s "$RUN_DIR/${t}.json" ]; then
+            artifacts+=("$RUN_DIR/${t}.json")
+        else
+            failed=$((failed + 1))
+            log "${t}: benchmark failed (rc=${rc}), see ${LOGS}/${t}.log"
+        fi
+    done
+    [ ${#artifacts[@]} -gt 0 ] || die "no tool produced benchmark results"
+    write_state readme
+    header="${HOST} · ggml fork \`${rev:0:12}\` · $(date -u +%Y-%m-%d) · median of ${RUNS} runs. Regenerate with \`./scripts/fork.sh report\`."
+    python3 "$DIST_ROOT/scripts/benchmark.py" readme --manifest "$MANIFEST" --readme "$README" \
+        --header "$header" "${artifacts[@]}" | tee "$RUN_DIR/summary.txt"
+    write_state finished
+    [ "$failed" -eq 0 ]
+}
+
 CMD=${1:-}
 case "$CMD" in
-    smoke | full | ab)
+    smoke | full | ab | report)
         shift
         parse_args "$@"
-        if [ "$CMD" = ab ]; then cmd_ab; else cmd_tier; fi
+        case "$CMD" in
+            ab) cmd_ab ;;
+            report) cmd_report ;;
+            *) cmd_tier ;;
+        esac
         ;;
     -h | --help | help)
         usage
@@ -553,5 +645,5 @@ case "$CMD" in
         usage
         exit 1
         ;;
-    *) die "unknown command: ${CMD} (expected smoke|full|ab)" ;;
+    *) die "unknown command: ${CMD} (expected smoke|full|ab|report)" ;;
 esac
