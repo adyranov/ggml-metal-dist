@@ -231,7 +231,7 @@ run_mtp() {
     describe_test "${label} chat with MTP drafting through llama-server" \
         "draft tokens accepted${expect:+, output contains \"${expect}\"}"
     start_llama_server -m "$gguf" -ngl "$NGL" -c "$ctx" -fa "$FA" -t "$THREADS" \
-        --spec-type draft-mtp --spec-draft-n-max 2 "$@" || return 1
+        --spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-p-min 0.6 "$@" || return 1
     body=$(python3 -c 'import json, sys; print(json.dumps({"messages": [{"role": "user", "content": sys.argv[1]}], "max_tokens": int(sys.argv[2]), "seed": 42}))' "$prompt" "$np")
     llama_server_post /v1/chat/completions "$body" || rc=$?
     stop_llama_server

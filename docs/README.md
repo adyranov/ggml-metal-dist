@@ -13,6 +13,7 @@ Central docs for the Metal-enabled ggml patch and the tools built from it. Agent
 
 | [crispasr.md](crispasr.md) | 🎙️ CrispASR unified ASR CLI, validation, ggml injection |
 | [acestep-cpp.md](acestep-cpp.md) | 🎵 acestep.cpp music generation, validation, custom ggml ops |
+| [gui.md](gui.md) | 🖥️ The tools' built-in browser UIs |
 | [release-process.md](release-process.md) | 🏷️ Versioning, CI workflows, cutting a release |
 
 ## 🚀 Quick start
