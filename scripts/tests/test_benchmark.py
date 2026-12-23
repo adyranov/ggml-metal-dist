@@ -629,6 +629,21 @@ class ReadmeTests(unittest.TestCase):
         )
         self.assertIn("host line", block)
 
+    def test_mtp_entry_reports_chat_speed_with_and_without_drafting(self) -> None:
+        entry = {"name": "q", "file": "q.gguf", "mode": "mtp", "n_predict": 256}
+        med = {
+            ("q", "pp512 t/s"): (1065.0, "t/s"),
+            ("q", "tg128 t/s"): (90.4, "t/s"),
+            ("q", "chat t/s"): (68.2, "t/s"),
+        }
+        self.assertEqual(
+            benchmark._cell(entry, "llama-cpp", med),
+            (
+                "pp512 / tg128; 256-token chat answer, without / with MTP",
+                "1065 / 90.4; 68 / failed t/s",
+            ),
+        )
+
     def test_single_run_after_warmup_is_labelled(self) -> None:
         art = _artifact("stable-diffusion-cpp", [("img", "s/image", 1.0)], runs=1, warmups=1)
         block = benchmark.readme_table([art], self.MANIFEST, "", _FORK, "2026-12-23")

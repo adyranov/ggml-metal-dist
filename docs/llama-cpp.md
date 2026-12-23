@@ -39,6 +39,14 @@ llama-server -m Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf -ngl 999 -fa o
 
 On an Intel Mac with a discrete AMD GPU (greedy, 256 tokens): code 68 → 110 t/s, prose 68 → 72 t/s. More than 3 drafts gains nothing on code and loses on prose; `--spec-draft-p-min 0.6` stops drafting when the head is unsure. N-gram drafting (`--spec-type ngram-mod`) only helps when the output repeats the context, such as edits of code in the prompt.
 
+## 🎛️ Long prompts and long contexts
+
+Measured with `llama-bench` on an Intel Mac with a discrete AMD GPU (16 GB):
+
+- `-ub 1024` (default 512) reads long prompts faster on every MoE model of the suite: a 2048-token prompt 1529 → 1734 t/s on Gemma-4-26B-A4B, 851 → 922 on Inkling-2-Mini, 1883 → 2028 on MiniCPM5, 1183 → 1221 on Qwen4-35B-A3B. Short prompts are unchanged. `-ub 2048` is slower on Gemma and MiniCPM5 and erratic on Qwen4, whose weights leave little room in 16 GB.
+- Generation slows as the context fills. Qwen4-35B-A3B keeps most of its speed (101 → 79 t/s at 32k tokens), as most of its layers keep no growing cache; Gemma-4-26B-A4B drops further (137 → 88 t/s at 16k, 71 at 32k), so for long agent sessions Qwen4 is faster from about 24k tokens on.
+- `-ctk q8_0 -ctv q8_0` halves the KV cache, so more context fits, at 3–11% slower generation on short contexts and up to 5% faster at 32k tokens (Gemma: 71 → 72 t/s, Qwen4: 79 → 83 t/s).
+
 ## 🍺 Homebrew
 
 ```sh

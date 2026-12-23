@@ -395,6 +395,33 @@ bench_llama_task() {
     done
 }
 
+# Speculative decoding: greedy generation t/s through llama-server for the manifest prompt,
+# without and with MTP drafting; one server per setting, one unrecorded request first to
+# compile its kernels.
+bench_llama_mtp() {
+    local label=$1 gguf=$2 ctx=$3 np=$4 prompt=$5 body metric i tps
+    shift 5
+    local spec=()
+    body=$(python3 -c 'import json, sys; print(json.dumps({"messages": [{"role": "user", "content": sys.argv[1]}], "max_tokens": int(sys.argv[2]), "temperature": 0, "seed": 42}))' "$prompt" "$np")
+    for metric in "chat t/s" "chat mtp t/s"; do
+        [ "$metric" = "chat t/s" ] || spec=(--spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-p-min 0.6)
+        if ! start_llama_server -m "$gguf" -ngl "$NGL" -c "$ctx" -fa "$FA" -t "$THREADS" ${spec[@]+"${spec[@]}"} "$@"; then
+            bench_warn "${label}: llama-server failed to start"
+            bench_row "$label" "$metric" "n/a" "t/s" warm
+            continue
+        fi
+        for ((i = 0; i <= ${BENCH_RUNS:-1}; i++)); do
+            if ! llama_server_post /v1/chat/completions "$body" ||
+                ! tps=$(printf '%s' "$RUN_OUTPUT" | python3 -c 'import json, sys; print(json.load(sys.stdin)["timings"]["predicted_per_second"])' 2>/dev/null); then
+                bench_warn "${label}: ${metric} request failed"
+                tps=n/a
+            fi
+            [ "$i" -eq 0 ] || bench_row "$label" "$metric" "$tps" "t/s" warm
+        done
+        stop_llama_server
+    done
+}
+
 bench_llama() {
     local repo_ref label repo pat samplers ctx np prompt expect args kind mmproj media
     local mode=${BENCH_MODE:-cold} runs=${BENCH_RUNS:-1} warmups=${BENCH_WARMUPS:-0}
@@ -430,6 +457,10 @@ bench_llama() {
             detail "bench | cold: fresh llama-bench process per sample (runs=${runs})"
             # shellcheck disable=SC2086
             bench_llama_cold "$label" "$GGUF_PATH" "$runs" $args
+        fi
+        if [ "$kind" = mtp ]; then
+            # shellcheck disable=SC2086
+            bench_llama_mtp "$label" "$GGUF_PATH" "$ctx" "$np" "$prompt" $samplers $args
         fi
     done < <(manifest_models "$TOOL" "$MODEL_TIER" | tr '\t' '\037')
 
