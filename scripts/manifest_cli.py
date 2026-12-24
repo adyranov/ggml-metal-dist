@@ -117,9 +117,9 @@ def tools_for_pipeline(data: dict, pipeline: str) -> list[str]:
 
 MODEL_FIELDS: dict[str, list[str]] = {
     # "args" is passed to both the run and llama-bench, e.g. "-ncmoe 10". "mode" picks the run:
-    # empty (completion), vision (llama-mtmd-cli with "mmproj_file" on "media", a path in the
-    # llama.cpp source tree), embed, tts (llama-tts with "mmproj_file"; a non-empty "expect" is
-    # checked on the transcribed output), asr ("media" through llama-server's
+    # empty (completion), vision or ocr (llama-mtmd-cli with "mmproj_file" on "media", a path in
+    # the llama.cpp source tree), embed, rerank, tts (llama-tts with "mmproj_file"; a non-empty
+    # "expect" is checked on the transcribed output), asr ("media" through llama-server's
     # /v1/audio/transcriptions) or mtp (MTP drafting through llama-server). Completion and mtp
     # models are benchmarked with llama-bench, the other modes by the wall time of their run.
     # "shard" is a file of the same repo loaded as the model's second split (e.g. an n-gram

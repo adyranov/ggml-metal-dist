@@ -24,7 +24,7 @@ A and B are fork refs (branch, tag, SHA; unpushed local branches work) or `WORKT
 | `ops` (default) | `test-backend-ops perf -b MTL0 -o <OP>` for `--ops` (default `MUL_MAT,MUL_MAT_ID,FLASH_ATTN_EXT`), optional `--filter` regex as `-p` | `us/run` (lower is better), `GFLOPS` (higher) per case |
 | `llama` | `llama-bench -ngl 999 -fa <auto\|on\|off> -p 512 -n 128 -r <reps> -o json` per model | `pp512` and `tg128` t/s (higher) |
 
-The `llama` level builds llama.cpp against each side's ggml (`dist.sh validate llama-cpp --type compile`) and defaults to one dense and one MoE model: `--models Qwen3.5-9B,MiniCPM5-15B-A2.5B` (any llama-cpp manifest model name). It takes `--fa` (default `auto`) and `--reps` (default 2).
+The `llama` level builds llama.cpp against each side's ggml (`dist.sh validate llama-cpp --type compile`) and defaults to one dense and one MoE model: `--models Muse-Glimmer-1.5-30B,MiniCPM5-15B-A2.5B` (any llama-cpp manifest model name). It takes `--fa` (default `auto`) and `--reps` (default 2).
 
 Sides run interleaved over `--rounds R` (default 4): odd rounds A then B, even rounds B then A, per op or model, so thermal and background drift hits both sides alike.
 
@@ -54,7 +54,7 @@ Builds each model-serving tool against the fork and runs `dist.sh validate <tool
 | --- | --- | --- |
 | `llama-cpp` completion and MTP models | `llama-bench -p 512 -n 128`, t/s | warm: in-process repetitions |
 | `llama-cpp` MTP models, also | greedy chat answer to the manifest prompt through `llama-server`, without and with MTP drafting (3 drafts, `--spec-draft-p-min 0.6`), t/s | warm: one server per setting, one unrecorded request first |
-| `llama-cpp` vision, TTS, ASR, embedding models | one validation run, without the output check | cold, model load included |
+| `llama-cpp` vision, OCR, TTS, ASR, embedding and reranking models | one validation run, without the output check | cold, model load included |
 | `stable-diffusion-cpp` | one image or video at the manifest size and steps | cold |
 | `crispasr` | transcribe `samples/jfk.wav` (with the entry's args, e.g. diarization), or speak one sentence | cold |
 | `acestep-cpp` | one song, LM plus synthesis | cold |

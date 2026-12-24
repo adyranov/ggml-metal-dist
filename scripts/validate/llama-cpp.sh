@@ -156,11 +156,11 @@ llama_server_post() {
 }
 
 run_vision() {
-    local label=$1 gguf=$2 mmproj=$3 media=$4 ctx=$5 np=$6 prompt=$7 expect=$8
+    local label=$1 gguf=$2 mmproj=$3 media=$4 ctx=$5 np=$6 prompt=$7 expect=$8 task=${VISION_TASK:-image description}
     shift 8
     local common=(--no-warmup --seed 42)
     [ "$HARNESS_VERBOSE" != 1 ] && common+=(--log-file /dev/null)
-    describe_test "${label} image description (${media##*/})" "output contains \"${expect}\""
+    describe_test "${label} ${task} (${media##*/})" "output contains \"${expect}\""
     run_capture "$LLAMA_MTMD" -m "$gguf" --mmproj "$mmproj" --image "$media" -ngl "$NGL" \
         -c "$ctx" -n "$np" -fa "$FA" -t "$THREADS" "${common[@]}" --jinja -p "$prompt" "$@" </dev/null || return 1
     keywords_present "$RUN_OUTPUT" "$expect"
@@ -224,6 +224,26 @@ sys.exit(0 if all(math.isfinite(v) for e in d for v in e) and near > far else 1)
     return "$rc"
 }
 
+# "|"-separated: the query, the relevant document, then unrelated ones.
+run_rerank() {
+    local label=$1 gguf=$2 ctx=$3 prompt=$4 body out rc=0
+    shift 4
+    describe_test "${label} reranking through llama-server" "the relevant document ranks first"
+    start_llama_server -m "$gguf" -ngl "$NGL" -c "$ctx" -t "$THREADS" --reranking "$@" || return 1
+    body=$(python3 -c 'import json, sys; q, *d = sys.argv[1].split("|"); print(json.dumps({"query": q, "documents": d}))' "$prompt")
+    llama_server_post /v1/rerank "$body" || rc=$?
+    stop_llama_server
+    [ "$rc" -eq 0 ] || return "$rc"
+    out=$(printf '%s' "$RUN_OUTPUT" | python3 -c '
+import json, math, sys
+r = sorted(json.load(sys.stdin)["results"], key=lambda e: -e["relevance_score"])
+print(" ".join("%d:%.3f" % (e["index"], e["relevance_score"]) for e in r))
+sys.exit(0 if all(math.isfinite(e["relevance_score"]) for e in r) and r[0]["index"] == 0 else 1)
+' 2>&1) || rc=$?
+    detail "rerank | ${out//$'\n'/ }"
+    return "$rc"
+}
+
 # Multi-token prediction: the model's own MTP head drafts, the main model verifies.
 run_mtp() {
     local label=$1 gguf=$2 ctx=$3 np=$4 prompt=$5 expect=$6 body out rc=0
@@ -273,9 +293,11 @@ stage_mode() {
     fi
     case "$mode" in
         vision) run_vision "$label" "$gguf" "$mmproj_path" "$SRC_DIR/$media" "$ctx" "$np" "$prompt" "$expect" "$@" && ok=1 ;;
+        ocr) VISION_TASK="text reading" run_vision "$label" "$gguf" "$mmproj_path" "$SRC_DIR/$media" "$ctx" "$np" "$prompt" "$expect" "$@" && ok=1 ;;
         tts) run_tts "$label" "$gguf" "$mmproj_path" "$prompt" "$expect" "$@" && ok=1 ;;
         asr) run_asr "$label" "$gguf" "$mmproj_path" "$SRC_DIR/$media" "$ctx" "$expect" "$@" && ok=1 ;;
         embed) run_embed "$label" "$gguf" "$ctx" "$prompt" "$@" && ok=1 ;;
+        rerank) run_rerank "$label" "$gguf" "$ctx" "$prompt" "$@" && ok=1 ;;
         mtp) run_mtp "$label" "$gguf" "$ctx" "$np" "$prompt" "$expect" "$@" && ok=1 ;;
         *) die "unknown llama-cpp model mode: ${mode}" ;;
     esac
@@ -435,7 +457,7 @@ bench_llama() {
         [ -z "$TARGET_MODEL" ] || [ "$TARGET_MODEL" = "$label" ] || continue
         phase "Bench: ${label}"
         case "$kind" in
-            vision | tts | asr | embed)
+            vision | ocr | tts | asr | embed | rerank)
                 # shellcheck disable=SC2086
                 bench_llama_task "$kind" "$label" "$repo" "$pat" "$mmproj" "$media" "$ctx" "$np" "$prompt" "" $samplers $args
                 continue
