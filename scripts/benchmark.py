@@ -428,9 +428,11 @@ README_END = "<!-- benchmarks:end -->"
 
 _LLAMA_TASKS = {
     "vision": "describe an image",
+    "ocr": "read a newspaper page",
     "tts": "speak one sentence",
     "asr": "transcribe a clip",
     "embed": "embed three sentences",
+    "rerank": "rank three documents",
 }
 
 
@@ -467,7 +469,8 @@ def _cell(
             f"{bench}; {drafts} t/s",
         )
     if tool == "stable-diffusion-cpp":
-        kind = "video" if "vid_gen" in entry.get("args", "") else "image"
+        args = f" {entry.get('args', '')} "
+        kind = "video" if " vid_gen " in args else "image edit" if " -r " in args else "image"
         s = get("s/image")
         return (
             f"{entry['width']}x{entry['height']} {kind}, {entry['steps']} steps",

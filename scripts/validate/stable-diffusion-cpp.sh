@@ -45,6 +45,36 @@ family_args() {
     printf '%s' "${args[*]:-}"
 }
 
+# VAE decode flags: sd.cpp keeps direct convolution off on Metal, and without it a whole-image decode builds an im2col
+# buffer larger than one GPU allocation, which runs on the CPU. With direct convolution the 2-D VAEs decode the whole
+# image on the GPU, faster than tiles; the 3-D VAEs of Wan and Qwen-Image do so only on hosts with enough RAM.
+vae_args() {
+    case $1 in
+        # an untiled 3-D VAE decode needs a 5-7 GB compute buffer at the validation sizes
+        wan|qwen-image)
+            if [ "$(sysctl -n hw.memsize 2>/dev/null || echo 0)" -ge $((32 << 30)) ]; then
+                VAE_ARGS=(--conv-direct "auto,vae=on")
+            else
+                VAE_ARGS=(--vae-tiling)
+            fi ;;
+        *)              VAE_ARGS=(--conv-direct "auto,vae=on") ;;
+    esac
+}
+
+# "{src}" in a manifest "args" value is the stable-diffusion.cpp source tree, e.g. an edit's reference image.
+# The checkout of a build is reused: preparing the source again would remove that build.
+resolve_src_args() {
+    local src
+    case $1 in
+        *"{src}"*)
+            src=$(tool_work_dir "$TOOL")
+            [ -f "$src/CMakeLists.txt" ] || src=$(ensure_source_tree "$TOOL" "$REF")
+            printf '%s' "${1//\{src\}/$src}"
+            ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 # Output path for sd-cli -o (SD_OUT) and the PNG to check (SD_CHECK): video models
 # (-M vid_gen) write a numbered frame sequence and the first frame is checked.
 sd_out_paths() {
@@ -112,6 +142,7 @@ bench_sd() {
             continue
         fi
         diff_path=$HF_FILE
+        sd_args=$(resolve_src_args "$sd_args")
         detail "sd | fetch encoders (${family})"
         if ! extra=$(family_args "$name"); then
             bench_warn "${name}: encoder download failed"
@@ -132,7 +163,8 @@ bench_sd() {
         args+=( $sd_args )
         [ "$neg" = 1 ] && args+=( -n "$NEGATIVE" )
         args+=( --cfg-scale "$cfg" --steps "$steps" )
-        args+=( --offload-to-cpu --diffusion-fa --vae-tiling -t "$THREADS" --seed 42 -o "$SD_OUT" -v )
+        vae_args "$family"
+        args+=( --offload-to-cpu --attn-type flash "${VAE_ARGS[@]}" -t "$THREADS" --seed 42 -o "$SD_OUT" -v )
         if [ "$mode" = warm ]; then
             bench_warm_unsupported "$name"
             continue
@@ -174,7 +206,12 @@ run_sd() {
     out_png=$SD_CHECK
     log=$(_mktmp)
 
-    describe_test "txt2img ${family} (${w}x${h}, ${steps} steps)" "valid PNG, > ${min_bytes}B"
+    local task
+    case " ${sd_args} " in
+        *" -r "*) task=edit ;;
+        *) task=txt2img ;;
+    esac
+    describe_test "${task} ${family} (${w}x${h}, ${steps} steps)" "valid PNG, > ${min_bytes}B"
     detail "run | ${name} (family=${family})"
 
     local args=()
@@ -183,9 +220,10 @@ run_sd() {
     else
         args+=(--diffusion-model "$GGUF_PATH")
     fi
+    vae_args "$family"
     args+=(-p "$prompt" -W "$w" -H "$h"
         --steps "$steps" --cfg-scale "$cfg" -o "$SD_OUT" -v
-        --offload-to-cpu --diffusion-fa --vae-tiling -t "$THREADS" --seed 42 "$@")
+        --offload-to-cpu --attn-type flash "${VAE_ARGS[@]}" -t "$THREADS" --seed 42 "$@")
     # shellcheck disable=SC2206
     args+=( $sd_args )
     [ "$neg" = 1 ] && args+=( -n "$NEGATIVE" )
@@ -216,6 +254,7 @@ run_all() {
             continue
         fi
         GGUF_PATH=$HF_FILE
+        sd_args=$(resolve_src_args "$sd_args")
         local run_args=""
         if ! run_args=$(family_args "$name"); then
             harness_record fail "${name} (encoders)"
