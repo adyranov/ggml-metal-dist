@@ -33,11 +33,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-WHISPER_HF_REPO = "ggerganov/whisper.cpp"
-TTS_CHECK_ASR_FILE = "ggml-base.en.bin"
 # llama-cpp transcribes its TTS output with its own ASR model (TTS_CHECK_* in validate/llama-cpp.sh)
 LLAMA_TTS_CHECK_REPO = "ggml-org/Qwen3-ASR-0.6B-GGUF"
 LLAMA_TTS_CHECK_FILES = ("Qwen3-ASR-0.6B-Q8_0.gguf", "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf")
+# audio-cpp transcribes its TTS output with its own ASR model (TTS_CHECK_* in validate/audio-cpp.sh)
+AUDIOCPP_TTS_CHECK = (
+    "audio-cpp/audio.cpp-gguf",
+    "Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-nano-q8_0.gguf",
+)
 
 
 def manifest_path() -> Path:
@@ -153,26 +156,22 @@ MODEL_FIELDS: dict[str, list[str]] = {
         "min_bytes",
         "args",
     ],
-    # TTS entries set "tts" (the text to speak) and "expected" (words the
-    # spoken text must transcribe back to); voice and codec files and extra
-    # CLI args are optional. A companion file (e.g. a diarization model) is
-    # fetched and replaces "{companion}" in "args".
-    "crispasr": [
+    # "task" is asr, diar, tts or gen. "media" is a WAV in the audio.cpp source tree: the input
+    # for asr and diar, the voice reference (with its transcript in "ref_text") for tts.
+    # "expected" holds the words an asr transcript or the transcribed tts output must contain,
+    # or the minimum number of speakers for diar. "text" is the text to speak or the music caption.
+    "audio-cpp": [
         "name",
         "repo",
         "file",
+        "task",
+        "family",
         "expected",
-        "backend",
-        "tts",
-        "voice_repo",
-        "voice_file",
-        "codec_repo",
-        "codec_file",
+        "media",
+        "text",
+        "ref_text",
         "args",
-        "companion_repo",
-        "companion_file",
     ],
-    "acestep-cpp": ["name", "repo", "lm", "enc", "dit", "vae", "caption", "steps", "duration"],
 }
 
 
@@ -430,23 +429,17 @@ def resolve_quant_tokens(tier: str, tpl: str) -> str:
 
 def _hf_pairs_for_entry(tool: str, tier: str, entry: dict) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
-    if tool in ("llama-cpp", "crispasr"):
+    if tool == "llama-cpp":
         pairs.append((entry["repo"], entry["file"]))
         for key in ("mmproj_file", "shard"):
             if entry.get(key):
                 pairs.append((entry["repo"], entry[key]))
-        for key in ("voice", "codec", "companion"):
-            if entry.get(f"{key}_file"):
-                pairs.append((entry[f"{key}_repo"], entry[f"{key}_file"]))
-        if entry.get("tts"):
-            # the spoken output is transcribed back with this model
-            pairs.append((WHISPER_HF_REPO, TTS_CHECK_ASR_FILE))
-        if tool == "llama-cpp" and entry.get("mode") == "tts" and entry.get("expect"):
+        if entry.get("mode") == "tts" and entry.get("expect"):
             pairs.extend((LLAMA_TTS_CHECK_REPO, f) for f in LLAMA_TTS_CHECK_FILES)
-    elif tool == "acestep-cpp":
-        repo = entry["repo"]
-        for key in ("lm", "enc", "dit", "vae"):
-            pairs.append((repo, entry[key]))
+    elif tool == "audio-cpp":
+        pairs.append((entry["repo"], entry["file"]))
+        if entry["task"] == "tts":
+            pairs.append(AUDIOCPP_TTS_CHECK)
     elif tool == "stable-diffusion-cpp":
         repo = entry["repo"]
         pairs.append((repo, resolve_quant_tokens(tier, entry["file_tpl"])))

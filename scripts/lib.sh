@@ -1231,6 +1231,38 @@ audit_system_linkage() {
 $bad"
 }
 
+# The licenses of the tool and of the components built into it (ggml and the vendored sources) go to the
+# archive root: LICENSE for the tool, LICENSE-<component> for the others. Homebrew installs them from there.
+stage_licenses() {
+    local src=$1 stage=$2 f dir name dest n
+    for f in "$src"/LICENSE "$src"/LICENSE.* "$src"/LICENSE-* "$src"/COPYING; do
+        [ -f "$f" ] || continue
+        cp "$f" "$stage/LICENSE"
+        break
+    done
+    [ -f "$stage/LICENSE" ] || die "no license file at the top of $src"
+
+    while IFS= read -r f; do
+        dir=$(dirname "${f#"$src"/}")
+        case $(basename "$f") in
+            LICENSE-*) name=$(basename "$f") ;;
+            LICENSE.*.*) name=$(basename "$f"); name=LICENSE-${name#LICENSE.}; name=${name%.*} ;;
+            *) name=LICENSE-$(basename "$dir") ;;
+        esac
+        dest=$stage/$name
+        n=2
+        while [ -e "$dest" ]; do
+            dest=$stage/$name-$n
+            n=$((n + 1))
+        done
+        cp "$f" "$dest"
+    done < <(find "$src" -mindepth 2 -maxdepth 3 -type f \
+        \( -iname 'LICENSE*' -o -iname 'LICENCE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) \
+        ! -iname '*.cmake' ! -iname '*.py' \
+        ! -path "$src/build/*" ! -path '*/.git/*' ! -path '*/tests/*' ! -path '*/test/*' \
+        ! -path '*/docs/*' ! -path '*/examples/*' ! -path '*/gguf-py/*' | sort)
+}
+
 hf_cli() {
     if command -v hf >/dev/null 2>&1; then
         printf '%s\n' hf

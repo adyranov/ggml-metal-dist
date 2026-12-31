@@ -1,0 +1,661 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c36b4d8..77a4d82 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -456,6 +456,10 @@ add_compile_options(
+     $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/permissive->
+     $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>
+ )
++add_compile_options(
++    "$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/src/framework/ggml_compat/audiocpp_ggml_compat.h>")
++set_source_files_properties(src/framework/ggml_compat/audiocpp_ggml_compat.cpp PROPERTIES
++    INCLUDE_DIRECTORIES "${AUDIOCPP_GGML_SOURCE_DIR}/src")
+
+ set(AUDIOCPP_MODEL_SET "full" CACHE STRING "Model composite to build: full, core, or custom")
+ set_property(CACHE AUDIOCPP_MODEL_SET PROPERTY STRINGS full core custom)
+@@ -544,6 +548,7 @@ if (ENGINE_ENABLE_NEON)
+ endif()
+
+ add_library(engine_core OBJECT
++    src/framework/ggml_compat/audiocpp_ggml_compat.cpp
+     src/framework/assets/resource_bundle.cpp
+     src/framework/model_spec/package.cpp
+     src/framework/model_spec/options.cpp
+diff --git a/src/framework/ggml_compat/audiocpp_ggml_compat.cpp b/src/framework/ggml_compat/audiocpp_ggml_compat.cpp
+new file mode 100644
+index 0000000..a0af004
+--- /dev/null
++++ b/src/framework/ggml_compat/audiocpp_ggml_compat.cpp
+@@ -0,0 +1,428 @@
++// Builds AudioCPP's ggml extensions from upstream ggml ops.
++#include "audiocpp_ggml_compat.h"
++
++// the header is force-included ahead of this file, so its forwarding macros are already defined here
++#undef ggml_add
++#undef ggml_sub
++#undef ggml_mul
++#undef ggml_div
++#undef ggml_unary
++#undef ggml_view_2d
++#undef ggml_view_3d
++#undef ggml_view_4d
++
++#include "ggml-backend-impl.h"
++#include "ggml-impl.h"
++
++#include <cmath>
++#include <cstring>
++
++namespace {
++
++// the same bytes as a, as a 1-D alias with an element-contiguous dim 0
++ggml_tensor * flat_source(ggml_context * ctx, ggml_tensor * a) {
++    if (a->nb[0] == ggml_type_size(a->type)) {
++        return a;
++    }
++    GGML_ASSERT(ggml_blck_size(a->type) == 1);
++    return ggml_view_1d(ctx, a, (int64_t) (ggml_nbytes(a) / ggml_type_size(a->type)), 0);
++}
++
++ggml_tensor * contiguous(ggml_context * ctx, ggml_tensor * t) {
++    return ggml_is_contiguous(t) ? t : ggml_cont(ctx, t);
++}
++
++// -inf where column i0 > n_past + row i1, 0 elsewhere
++ggml_tensor * causal_mask(ggml_context * ctx, int64_t ne0, int64_t ne1, int n_past) {
++    ggml_tensor * base = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne0, ne1 + n_past);
++    ggml_tensor * full = ggml_tri(ctx, ggml_fill(ctx, base, -INFINITY), GGML_TRI_TYPE_UPPER);
++    return ggml_view_2d(ctx, full, ne0, ne1, full->nb[1], (size_t) n_past * full->nb[1]);
++}
++
++// channel vector reshaped to broadcast along axis of a GGML_MAX_DIMS tensor
++ggml_tensor * along_axis(ggml_context * ctx, ggml_tensor * v, int axis) {
++    int64_t ne[GGML_MAX_DIMS] = { 1, 1, 1, 1 };
++    ne[axis] = ggml_nelements(v);
++    return ggml_reshape_4d(ctx, contiguous(ctx, v), ne[0], ne[1], ne[2], ne[3]);
++}
++
++ggml_tensor * rms_norm_over_ne3(ggml_context * ctx, ggml_tensor * a, ggml_tensor * bias, ggml_tensor * gamma, float eps) {
++    ggml_tensor * x = ggml_cont(ctx, ggml_permute(ctx, a, 1, 2, 3, 0));
++    if (a->type != GGML_TYPE_F32) {
++        x = ggml_cast(ctx, x, GGML_TYPE_F32);
++    }
++    if (bias) {
++        x = ggml_add(ctx, x, bias);
++    }
++    x = ggml_mul(ctx, ggml_rms_norm(ctx, x, eps), gamma);
++    return x;
++}
++
++ggml_tensor * channels_back(ggml_context * ctx, ggml_tensor * x) {
++    return ggml_cont(ctx, ggml_permute(ctx, x, 3, 0, 1, 2));
++}
++
++// q, k, v: [D, seq, heads, batch] -> [D, heads, seq, batch] F16
++ggml_tensor * attention_f16(ggml_context * ctx, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v, float scale, bool causal) {
++    ggml_tensor * mask = nullptr;
++    if (causal) {
++        mask = ggml_cast(ctx, causal_mask(ctx, k->ne[1], q->ne[1], (int) (k->ne[1] - q->ne[1])), GGML_TYPE_F16);
++    }
++    return ggml_cast(ctx, ggml_flash_attn_ext(ctx, q, k, v, mask, scale, 0.0f, 0.0f), GGML_TYPE_F16);
++}
++
++// one reset-after GRU step; rec_b holds W_h h + b_h for the r, z, n gates
++ggml_tensor * gru_step(ggml_context * ctx, ggml_tensor * gates, ggml_tensor * rec_b, ggml_tensor * prev, int64_t h) {
++    const size_t es = sizeof(float);
++    ggml_tensor * g_rz = ggml_view_2d(ctx, gates, 2*h, gates->ne[1], gates->nb[1], 0);
++    ggml_tensor * g_n  = ggml_view_2d(ctx, gates, h, gates->ne[1], gates->nb[1], 2*h*es);
++    ggml_tensor * q_rz = ggml_view_2d(ctx, rec_b, 2*h, rec_b->ne[1], rec_b->nb[1], 0);
++    ggml_tensor * q_n  = ggml_view_2d(ctx, rec_b, h, rec_b->ne[1], rec_b->nb[1], 2*h*es);
++    ggml_tensor * rz = ggml_sigmoid(ctx, ggml_add(ctx, g_rz, q_rz));
++    ggml_tensor * r  = ggml_view_2d(ctx, rz, h, rz->ne[1], rz->nb[1], 0);
++    ggml_tensor * z  = ggml_view_2d(ctx, rz, h, rz->ne[1], rz->nb[1], h*es);
++    ggml_tensor * n  = ggml_tanh(ctx, ggml_add(ctx, g_n, ggml_mul(ctx, r, q_n)));
++    return ggml_add(ctx, n, ggml_mul(ctx, z, ggml_sub(ctx, prev, n)));
++}
++
++} // namespace
++
++ggml_tensor * audiocpp_ggml_unary(ggml_context * ctx, ggml_tensor * a, ggml_unary_op op) {
++    if (op == GGML_UNARY_OP_RSQRT) {
++        return ggml_div(ctx, ggml_fill(ctx, a, 1.0f), ggml_sqrt(ctx, a));
++    }
++    return ggml_unary(ctx, a, op);
++}
++
++static ggml_tensor * rows(ggml_context * ctx, ggml_tensor * t) {
++    return ggml_is_contiguous_rows(t) ? t : ggml_cont(ctx, t);
++}
++
++ggml_tensor * audiocpp_ggml_add(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b) {
++    return ggml_add(ctx, rows(ctx, a), rows(ctx, b));
++}
++
++ggml_tensor * audiocpp_ggml_sub(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b) {
++    return ggml_sub(ctx, rows(ctx, a), rows(ctx, b));
++}
++
++ggml_tensor * audiocpp_ggml_mul(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b) {
++    return ggml_mul(ctx, rows(ctx, a), rows(ctx, b));
++}
++
++ggml_tensor * audiocpp_ggml_div(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b) {
++    return ggml_div(ctx, rows(ctx, a), rows(ctx, b));
++}
++
++ggml_tensor * audiocpp_ggml_view_2d(ggml_context * ctx, ggml_tensor * a, int64_t ne0, int64_t ne1, size_t nb1, size_t offset) {
++    return ggml_view_2d(ctx, flat_source(ctx, a), ne0, ne1, nb1, offset);
++}
++
++ggml_tensor * audiocpp_ggml_view_3d(ggml_context * ctx, ggml_tensor * a, int64_t ne0, int64_t ne1, int64_t ne2, size_t nb1,
++                                    size_t nb2, size_t offset) {
++    return ggml_view_3d(ctx, flat_source(ctx, a), ne0, ne1, ne2, nb1, nb2, offset);
++}
++
++ggml_tensor * audiocpp_ggml_view_4d(ggml_context * ctx, ggml_tensor * a, int64_t ne0, int64_t ne1, int64_t ne2, int64_t ne3,
++                                    size_t nb1, size_t nb2, size_t nb3, size_t offset) {
++    return ggml_view_4d(ctx, flat_source(ctx, a), ne0, ne1, ne2, ne3, nb1, nb2, nb3, offset);
++}
++
++ggml_tensor * ggml_round_bf16(ggml_context * ctx, ggml_tensor * a) {
++    GGML_ASSERT(a->type == GGML_TYPE_F32 || a->type == GGML_TYPE_F16 || a->type == GGML_TYPE_BF16);
++    ggml_tensor * rounded = a->type == GGML_TYPE_BF16 ? a : ggml_cast(ctx, a, GGML_TYPE_BF16);
++    return ggml_cast(ctx, rounded, GGML_TYPE_F32);
++}
++
++ggml_tensor * ggml_diag_mask_inf(ggml_context * ctx, ggml_tensor * a, int n_past) {
++    return ggml_add(ctx, a, causal_mask(ctx, a->ne[0], a->ne[1], n_past));
++}
++
++ggml_tensor * ggml_affine(ggml_context * ctx, ggml_tensor * x, ggml_tensor * scale, ggml_tensor * bias, int axis) {
++    GGML_ASSERT(axis >= 0 && axis < GGML_MAX_DIMS);
++    GGML_ASSERT(ggml_nelements(scale) == x->ne[axis] && ggml_nelements(bias) == x->ne[axis]);
++    return ggml_add(ctx, ggml_mul(ctx, x, along_axis(ctx, scale, axis)), along_axis(ctx, bias, axis));
++}
++
++ggml_tensor * ggml_add_scaled(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * scale) {
++    GGML_ASSERT(ggml_are_same_shape(a, b) && scale->ne[0] == a->ne[0]);
++    return ggml_add(ctx, ggml_mul(ctx, a, scale), b);
++}
++
++ggml_tensor * ggml_mul_mat_add(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * bias) {
++    GGML_ASSERT(!(a->ne[1] == 1 && a->ne[2] > 1) && "depthwise mul_mat_add needs the I8_S type");
++    return ggml_add(ctx, ggml_mul_mat(ctx, a, b), bias);
++}
++
++ggml_tensor * ggml_mul_mat_add_relu(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * bias) {
++    return ggml_relu(ctx, ggml_mul_mat_add(ctx, a, b, bias));
++}
++
++ggml_tensor * ggml_mul_mat_acc(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * acc) {
++    GGML_ASSERT(acc->type == GGML_TYPE_F32);
++    return ggml_add_inplace(ctx, acc, ggml_mul_mat(ctx, a, b));
++}
++
++ggml_tensor * ggml_mul_mat_f16(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b) {
++    return ggml_cast(ctx, ggml_mul_mat(ctx, a, b), GGML_TYPE_F16);
++}
++
++ggml_tensor * ggml_mul_mat_pack4(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b) {
++    return ggml_mul_mat(ctx, a, b);
++}
++
++ggml_tensor * ggml_rms_norm_channels(ggml_context * ctx, ggml_tensor * a, ggml_tensor * gamma, float eps) {
++    return channels_back(ctx, rms_norm_over_ne3(ctx, a, nullptr, gamma, eps));
++}
++
++ggml_tensor * ggml_rms_norm_channels_silu(ggml_context * ctx, ggml_tensor * a, ggml_tensor * gamma, float eps) {
++    return channels_back(ctx, ggml_silu(ctx, rms_norm_over_ne3(ctx, a, nullptr, gamma, eps)));
++}
++
++ggml_tensor * ggml_rms_norm_channels_silu_f16(ggml_context * ctx, ggml_tensor * a, ggml_tensor * gamma, float eps) {
++    return ggml_cast(ctx, ggml_rms_norm_channels_silu(ctx, a, gamma, eps), GGML_TYPE_F16);
++}
++
++ggml_tensor * ggml_rms_norm_channels_add_bias_silu(ggml_context * ctx, ggml_tensor * a, ggml_tensor * bias,
++                                                   ggml_tensor * gamma, float eps) {
++    return channels_back(ctx, ggml_silu(ctx, rms_norm_over_ne3(ctx, a, bias, gamma, eps)));
++}
++
++ggml_tensor * ggml_rms_norm_scaled(ggml_context * ctx, ggml_tensor * a, ggml_tensor * scale, float eps) {
++    return ggml_mul(ctx, ggml_rms_norm(ctx, a, eps), scale);
++}
++
++ggml_tensor * ggml_gelu_erf_approx(ggml_context * ctx, ggml_tensor * a) {
++    return ggml_gelu_erf(ctx, a);
++}
++
++ggml_tensor * ggml_snake_1d(ggml_context * ctx, ggml_tensor * a, ggml_tensor * alpha) {
++    GGML_ASSERT(alpha->ne[0] == a->ne[0]);
++    ggml_tensor * inv = ggml_div(ctx, ggml_fill(ctx, alpha, 1.0f), alpha);
++    ggml_tensor * s = ggml_sqr(ctx, ggml_sin(ctx, ggml_mul(ctx, a, alpha)));
++    return ggml_add(ctx, a, ggml_mul(ctx, s, inv));
++}
++
++ggml_tensor * ggml_sage_attn2(ggml_context * ctx, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v, float scale, bool causal) {
++    return attention_f16(ctx, q, k, v, scale, causal);
++}
++
++ggml_tensor * ggml_flash_attn_f16_head40(ggml_context * ctx, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v, float scale) {
++    return attention_f16(ctx, q, k, v, scale, false);
++}
++
++ggml_tensor * ggml_flash_attn_ext_with_bias_mask(ggml_context * ctx, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v,
++                                                 ggml_tensor * bias, ggml_tensor * mask, float scale, float max_bias,
++                                                 float logit_softcap) {
++    GGML_ASSERT(bias && q->ne[1] == bias->ne[1] && k->ne[1] == bias->ne[0]);
++    // the reference adds the bias to QK before the softmax scale; flash attention scales only QK
++    ggml_tensor * effective = ggml_scale(ctx, contiguous(ctx, bias), scale);
++    if (mask) {
++        effective = ggml_add(ctx, effective, ggml_are_same_shape(mask, effective) ? mask : ggml_repeat(ctx, mask, effective));
++    }
++    effective = contiguous(ctx, effective);
++    if (effective->type != GGML_TYPE_F16) {
++        effective = ggml_cast(ctx, effective, GGML_TYPE_F16);
++    }
++    return ggml_flash_attn_ext(ctx, q, k, v, effective, scale, max_bias, logit_softcap);
++}
++
++ggml_tensor * ggml_conv_1d_fast_1d_im2col(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, int s0, int p0, int d0) {
++    return ggml_conv_1d(ctx, a, b, s0, p0, d0);
++}
++
++ggml_tensor * ggml_conv_2d_dw_sparse(ggml_context *, ggml_tensor *, ggml_tensor *, ggml_tensor *) {
++    // its taps come from tensor data, so it cannot be expanded while the graph is built
++    GGML_ABORT("ggml_conv_2d_dw_sparse is only available on the CUDA backend");
++}
++
++ggml_tensor * ggml_conv_3d_direct_f16(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, int s0, int s1, int s2,
++                                      int p0, int p1, int p2, int d0, int d1, int d2, int c, int n, int oc) {
++    return ggml_cast(ctx, ggml_conv_3d_direct(ctx, a, b, s0, s1, s2, p0, p1, p2, d0, d1, d2, c, n, oc), GGML_TYPE_F16);
++}
++
++ggml_tensor * ggml_conv_3d_concat_pad_spatial_gemm_ex(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * w,
++                                                      int lp0, int rp0, int lp1, int rp1, int lp2, int rp2,
++                                                      ggml_type dst_type) {
++    GGML_ASSERT(w->ne[0] == 3 && w->ne[1] == 3 && w->ne[2] == 3 && w->ne[3] % a->ne[3] == 0);
++    const int ic = (int) a->ne[3];
++    if (b->type != a->type) {
++        b = ggml_cast(ctx, b, a->type);
++    }
++    ggml_tensor * x = ggml_pad_ext(ctx, ggml_concat(ctx, a, b, 2), lp0, rp0, lp1, rp1, lp2, rp2, 0, 0);
++    ggml_tensor * y = ggml_conv_3d_direct(ctx, w, x, 1, 1, 1, 0, 0, 0, 1, 1, 1, ic, 1, (int) (w->ne[3] / ic));
++    return y->type == dst_type ? y : ggml_cast(ctx, y, dst_type);
++}
++
++ggml_tensor * ggml_rope_interleaved_pairs(ggml_context * ctx, ggml_tensor * even, ggml_tensor * odd, ggml_tensor * cos,
++                                          ggml_tensor * sin) {
++    const int64_t n = ggml_nelements(even);
++    GGML_ASSERT(even->ne[0] == 1 && ggml_nelements(odd) == n && ggml_nelements(cos) == n && ggml_nelements(sin) == n);
++    auto flat = [&](ggml_tensor * t) {
++        ggml_tensor * f = contiguous(ctx, t);
++        if (f->type != GGML_TYPE_F32) {
++            f = ggml_cast(ctx, f, GGML_TYPE_F32);
++        }
++        return ggml_reshape_2d(ctx, f, 1, n);
++    };
++    ggml_tensor * x0 = flat(even);
++    ggml_tensor * x1 = flat(odd);
++    ggml_tensor * c  = flat(cos);
++    ggml_tensor * s  = flat(sin);
++    ggml_tensor * y0 = ggml_sub(ctx, ggml_mul(ctx, x0, c), ggml_mul(ctx, x1, s));
++    ggml_tensor * y1 = ggml_add(ctx, ggml_mul(ctx, x1, c), ggml_mul(ctx, x0, s));
++    ggml_tensor * y  = ggml_concat(ctx, y0, y1, 0);
++    if (even->type != GGML_TYPE_F32) {
++        y = ggml_cast(ctx, y, even->type);
++    }
++    return ggml_reshape_4d(ctx, y, 2, even->ne[1], even->ne[2], even->ne[3]);
++}
++
++ggml_tensor * ggml_gru_scan(ggml_context * ctx, ggml_tensor * projected, ggml_tensor * recurrent, ggml_tensor * bias,
++                            ggml_tensor * initial) {
++    const int64_t h = initial->ne[0], b = initial->ne[1], dirs = initial->ne[2], frames = projected->ne[2];
++    GGML_ASSERT(dirs == 1 || dirs == 2);
++    GGML_ASSERT(projected->ne[0] == 3*h && projected->ne[1] == b && projected->ne[3] == dirs);
++    GGML_ASSERT(recurrent->ne[0] == 3*h && recurrent->ne[1] == h && recurrent->ne[2] == dirs);
++    ggml_tensor * out = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, h, b, frames, dirs);
++    for (int64_t d = 0; d < dirs; ++d) {
++        ggml_tensor * w = ggml_cont(ctx, ggml_transpose(ctx,
++            ggml_view_2d(ctx, recurrent, 3*h, h, recurrent->nb[1], d*recurrent->nb[2])));
++        ggml_tensor * bd = ggml_view_1d(ctx, bias, 3*h, d*bias->nb[2]);
++        ggml_tensor * prev = ggml_view_2d(ctx, initial, h, b, initial->nb[1], d*initial->nb[2]);
++        for (int64_t step = 0; step < frames; ++step) {
++            const int64_t t = d == 1 ? frames - 1 - step : step;
++            ggml_tensor * gates = ggml_view_2d(ctx, projected, 3*h, b, projected->nb[1],
++                                               t*projected->nb[2] + d*projected->nb[3]);
++            ggml_tensor * rec_b = ggml_add(ctx, ggml_mul_mat(ctx, w, prev), bd);
++            prev = gru_step(ctx, gates, rec_b, prev, h);
++            out = ggml_set_inplace(ctx, out, prev, out->nb[1], out->nb[2], out->nb[3], t*out->nb[2] + d*out->nb[3]);
++        }
++    }
++    return out;
++}
++
++ggml_tensor * ggml_gru_cell_store(ggml_context * ctx, ggml_tensor * projected, ggml_tensor * recurrent, ggml_tensor * bias,
++                                  ggml_tensor * previous, ggml_tensor * sequence, int64_t frame) {
++    const int64_t h = previous->ne[0], b = previous->ne[1], dirs = previous->ne[2];
++    GGML_ASSERT(ggml_are_same_shape(projected, recurrent) && projected->ne[0] == 3*h);
++    GGML_ASSERT(ggml_is_contiguous(sequence) && frame >= 0 && frame < sequence->ne[3]);
++    ggml_tensor * cell = nullptr;
++    for (int64_t d = 0; d < dirs; ++d) {
++        ggml_tensor * gates = ggml_view_2d(ctx, projected, 3*h, b, projected->nb[1], d*projected->nb[2]);
++        ggml_tensor * rec   = ggml_view_2d(ctx, recurrent, 3*h, b, recurrent->nb[1], d*recurrent->nb[2]);
++        ggml_tensor * bd    = ggml_view_1d(ctx, bias, 3*h, d*bias->nb[2]);
++        ggml_tensor * prev  = ggml_view_2d(ctx, previous, h, b, previous->nb[1], d*previous->nb[2]);
++        ggml_tensor * next  = gru_step(ctx, gates, ggml_add(ctx, rec, bd), prev, h);
++        cell = cell ? ggml_concat(ctx, cell, next, 2) : next;
++    }
++    return ggml_set_inplace(ctx, sequence, cell, sequence->nb[1], sequence->nb[2], sequence->nb[3],
++                            frame*sequence->nb[3]);
++}
++
++ggml_tensor * ggml_ssm_scan_mamba1(ggml_context * ctx, ggml_tensor * state, ggml_tensor * x, ggml_tensor * projected,
++                                   ggml_tensor * A, ggml_tensor * ids, ggml_tensor * dt_w, ggml_tensor * dt_bias,
++                                   ggml_tensor * D, ggml_tensor * gate) {
++    const int64_t channels = x->ne[1], tokens = x->ne[2], seqs = x->ne[3];
++    const int64_t rank = dt_w->ne[0], size = state->ne[0];
++    GGML_ASSERT(x->ne[0] == 1 && projected->ne[0] == rank + 2*size);
++    const size_t es = sizeof(float);
++    ggml_tensor * dt_in = ggml_view_3d(ctx, projected, rank, tokens, seqs, projected->nb[1], projected->nb[2], 0);
++    ggml_tensor * dt = ggml_add(ctx, ggml_mul_mat(ctx, dt_w, dt_in), dt_bias);
++    ggml_tensor * B = ggml_view_4d(ctx, projected, size, 1, tokens, seqs, size*es, projected->nb[1], projected->nb[2],
++                                   rank*es);
++    ggml_tensor * C = ggml_view_4d(ctx, projected, size, 1, tokens, seqs, size*es, projected->nb[1], projected->nb[2],
++                                   (rank + size)*es);
++    ggml_tensor * xc = contiguous(ctx, x);
++    ggml_tensor * scan = ggml_ssm_scan(ctx, state, xc, dt, A, contiguous(ctx, B), contiguous(ctx, C), ids, 1);
++    const int64_t ny = channels*tokens*seqs;
++    ggml_tensor * y = ggml_view_3d(ctx, scan, channels, tokens, seqs, channels*es, channels*tokens*es, 0);
++    ggml_tensor * x3 = ggml_reshape_3d(ctx, xc, channels, tokens, seqs);
++    ggml_tensor * gated = ggml_mul(ctx, ggml_add(ctx, y, ggml_mul(ctx, x3, D)), ggml_silu(ctx, gate));
++    ggml_tensor * states = ggml_view_1d(ctx, scan, size*channels*seqs, ny*es);
++    return ggml_concat(ctx, ggml_reshape_1d(ctx, ggml_cont(ctx, gated), ny), states, 0);
++}
++
++ggml_tensor * ggml_ssm_conv_causal_silu(ggml_context * ctx, ggml_tensor * x, ggml_tensor * w, ggml_tensor * bias) {
++    GGML_ASSERT(x->ne[1] == w->ne[1] && bias->ne[0] == w->ne[1]);
++    ggml_tensor * padded = ggml_pad_ext(ctx, contiguous(ctx, x), (int) (w->ne[0] - 1), 0, 0, 0, 0, 0, 0, 0);
++    return ggml_silu(ctx, ggml_add(ctx, ggml_ssm_conv(ctx, padded, w), bias));
++}
++
++ggml_tensor * ggml_convrot_linear(ggml_context *, ggml_tensor *, ggml_tensor *, ggml_tensor *, ggml_tensor *, int) {
++    GGML_ABORT("ggml_convrot_linear is only available on the CUDA backend");
++}
++
++ggml_tensor * ggml_im2col_asym(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, int s0, int s1, int lp0, int rp0,
++                               int p1, int d0, int d1, bool is_2D, ggml_type dst_type) {
++    ggml_tensor * padded = ggml_pad_ext(ctx, contiguous(ctx, b), lp0, rp0, 0, 0, 0, 0, 0, 0);
++    return ggml_im2col(ctx, a, padded, s0, s1, 0, p1, d0, d1, is_2D, dst_type);
++}
++
++ggml_tensor * ggml_col2im_1d_ext(ggml_context * ctx, ggml_tensor * a, int s0, int oc, int p0, ggml_col2im_1d_layout layout) {
++    ggml_tensor * y = ggml_col2im_1d(ctx, a, s0, oc, p0);
++    return layout == GGML_COL2IM_1D_LAYOUT_CHANNELS_LAST ? ggml_cont(ctx, ggml_transpose(ctx, y)) : y;
++}
++
++ggml_tensor * ggml_ssm_scan(ggml_context * ctx, ggml_tensor * s, ggml_tensor * x, ggml_tensor * dt, ggml_tensor * A,
++                            ggml_tensor * B, ggml_tensor * C, ggml_tensor * ids) {
++    return ggml_ssm_scan(ctx, s, x, dt, A, B, C, ids, 1);
++}
++
++ggml_tensor * ggml_gated_delta_net(ggml_context * ctx, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v, ggml_tensor * g,
++                                   ggml_tensor * beta, ggml_tensor * state) {
++    const int64_t S_v = v->ne[0], H = v->ne[1], n_seqs = v->ne[3];
++    // AudioCPP keeps the state as [S_v*S_v*H, slots, n_seqs] and only ever passes one slot
++    GGML_ASSERT(state->ne[0] == S_v*S_v*H && state->ne[1] == 1 && state->ne[2] == n_seqs);
++    ggml_tensor * s0 = ggml_reshape_4d(ctx, contiguous(ctx, state), S_v, S_v, H, n_seqs);
++    return ggml_gated_delta_net_ext(ctx, q, k, v, g, beta, s0, nullptr, nullptr, nullptr, nullptr, false);
++}
++
++void ggml_graph_set_n_nodes(ggml_cgraph * cgraph, int n_nodes) {
++    GGML_ASSERT(n_nodes >= 0 && n_nodes <= cgraph->size);
++    cgraph->n_nodes = n_nodes;
++}
++
++ggml_cgraph * ggml_graph_slice(ggml_context * ctx, ggml_cgraph * graph, int begin, int end) {
++    GGML_ASSERT(begin >= 0 && begin <= end && end <= graph->n_nodes);
++    auto * slice = static_cast<ggml_cgraph *>(ggml_new_buffer(ctx, sizeof(ggml_cgraph)));
++    *slice = ggml_graph_view(graph, begin, end);
++    return slice;
++}
++
++// the layout of the multi-buffer context that ggml-backend.cpp keeps private
++struct audiocpp_multi_buffer_context {
++    ggml_backend_buffer_t * buffers;
++    size_t n_buffers;
++};
++
++size_t ggml_backend_buffer_get_sub_buffers(ggml_backend_buffer_t buffer, ggml_backend_buffer_t const ** children) {
++    if (!ggml_backend_buffer_is_multi_buffer(buffer)) {
++        *children = nullptr;
++        return 0;
++    }
++    const auto * ctx = static_cast<const audiocpp_multi_buffer_context *>(buffer->context);
++    *children = ctx->buffers;
++    return ctx->n_buffers;
++}
++
++ggml_backend_t ggml_backend_dev_init_with_impl(ggml_backend_dev_t device, const char * impl, const char * params) {
++    if (impl && impl[0] && std::strcmp(impl, "default") != 0) {
++        return nullptr;
++    }
++    return ggml_backend_dev_init(device, params);
++}
++
++// vibeasr declares these I8_S row converters itself; this ggml has no I8_S type
++extern "C" void ggml_i8_s_to_float(const void *, float *, int64_t) {
++    GGML_ABORT("GGML_TYPE_I8_S is not available in this ggml");
++}
++
++extern "C" size_t ggml_i8_s_from_float(const float *, void *, int64_t) {
++    GGML_ABORT("GGML_TYPE_I8_S is not available in this ggml");
++}
++
++bool ggml_backend_sched_set_regions(ggml_backend_sched_t, const ggml_backend_graph_region *, size_t count) {
++    // scheduled regions need scheduler support; single-backend graphs run their regions directly
++    return count == 0;
++}
+diff --git a/src/framework/ggml_compat/audiocpp_ggml_compat.h b/src/framework/ggml_compat/audiocpp_ggml_compat.h
+new file mode 100644
+index 0000000..f990589
+--- /dev/null
++++ b/src/framework/ggml_compat/audiocpp_ggml_compat.h
+@@ -0,0 +1,198 @@
++// Maps the ggml API that AudioCPP's vendored ggml adds onto upstream ggml.
++// Force-included into every AudioCPP C++ translation unit.
++#pragma once
++
++#if defined(__cplusplus) && __has_include("ggml.h")
++
++#include "ggml.h"
++#include "ggml-backend.h"
++
++#include <cstdint>
++
++inline constexpr ggml_prec GGML_PREC_DEFAULT = GGML_PREC_UNDEFINED;
++inline void ggml_mul_mat_set_prec(ggml_tensor * a, ggml_prec prec) {
++    if (prec != GGML_PREC_UNDEFINED) {
++        ggml_prec_set_acc(a, prec);
++    }
++}
++inline void ggml_flash_attn_ext_set_prec(ggml_tensor * a, ggml_prec prec) { ggml_mul_mat_set_prec(a, prec); }
++
++// Lowering and fusion selectors only steer backend kernel choice, so on this
++// ggml they are accepted and ignored.
++enum ggml_mul_mat_lowering {
++    GGML_MUL_MAT_LOWERING_DEFAULT = 0, GGML_MUL_MAT_LOWERING_CUDA_NVFP4_F16_ACTIVATION = 2,
++    GGML_MUL_MAT_LOWERING_CUDA_TILE_F16_ACCUM_OUTPUT = 3, GGML_MUL_MAT_LOWERING_VULKAN_F32_INPUTS = 4,
++    GGML_MUL_MAT_LOWERING_METAL_F32_INPUTS = 5, GGML_MUL_MAT_LOWERING_VULKAN_Q4_0_F32_INPUTS = 6,
++    GGML_MUL_MAT_LOWERING_METAL_Q8_0_PAIR = 7,
++};
++#define GGML_MUL_MAT_LOWERING_METAL_Q8_0_PAIR_ROWS 2
++enum ggml_concat_lowering { GGML_CONCAT_LOWERING_DEFAULT = 0, GGML_CONCAT_LOWERING_CUDA_CONTIGUOUS_4D = 1 };
++enum ggml_im2col_2d_lowering {
++    GGML_IM2COL_2D_LOWERING_DEFAULT = 0, GGML_IM2COL_2D_LOWERING_CUDA_N_K3_PAD1_X8 = 1,
++    GGML_IM2COL_2D_LOWERING_CUDA_N_K3_NOPAD_X8 = 2, GGML_IM2COL_2D_LOWERING_CUDA_F32_K3_TILED = 3,
++    GGML_IM2COL_2D_LOWERING_METAL_TILED = 4,
++};
++enum ggml_im2col_3d_lowering { GGML_IM2COL_3D_LOWERING_DEFAULT = 0, GGML_IM2COL_3D_LOWERING_CUDA_N1_K3_NOPAD_X8 = 1 };
++enum ggml_ssm_scan_fusion { GGML_SSM_SCAN_FUSION_NONE = 0, GGML_SSM_SCAN_FUSION_GATE = 1 };
++enum ggml_ssm_scan_lowering { GGML_SSM_SCAN_LOWERING_DEFAULT = 0, GGML_SSM_SCAN_LOWERING_METAL_REGISTER16 = 1 };
++enum ggml_ssm_conv_fusion { GGML_SSM_CONV_FUSION_NONE = 0, GGML_SSM_CONV_FUSION_CAUSAL_PAD = 1 };
++enum ggml_rms_norm_channels_lowering {
++    GGML_RMS_NORM_CHANNELS_LOWERING_DEFAULT = 0, GGML_RMS_NORM_CHANNELS_LOWERING_CUDA_COALESCED = 1,
++};
++enum ggml_conv_3d_concat_pad_spatial_gemm_lowering {
++    GGML_CONV_3D_CONCAT_PAD_SPATIAL_GEMM_LOWERING_DEFAULT = 0,
++    GGML_CONV_3D_CONCAT_PAD_SPATIAL_GEMM_LOWERING_CUDA_C48 = 1,
++    GGML_CONV_3D_CONCAT_PAD_SPATIAL_GEMM_LOWERING_CUDA_TILED_C48 = 2,
++};
++enum ggml_cont_lowering { GGML_CONT_LOWERING_DEFAULT = 0, GGML_CONT_LOWERING_CUDA_TILED = 1 };
++enum ggml_col2im_1d_layout { GGML_COL2IM_1D_LAYOUT_CHANNELS_FIRST = 0, GGML_COL2IM_1D_LAYOUT_CHANNELS_LAST = 1 };
++enum ggml_conv_2d_dw_lowering { GGML_CONV_2D_DW_LOWERING_DEFAULT = 0, GGML_CONV_2D_DW_LOWERING_CUDA_ROWS = 1 };
++enum ggml_flash_attn_ext_lowering {
++    GGML_FLASH_ATTN_EXT_LOWERING_DEFAULT = 0, GGML_FLASH_ATTN_EXT_LOWERING_CUDA_TILE_128 = 1,
++    GGML_FLASH_ATTN_EXT_LOWERING_VULKAN_KQ_MAX_OFFSET = 2,
++};
++enum ggml_backend_graph_fusion {
++    GGML_BACKEND_GRAPH_FUSION_NORM_AFFINE = 1u << 0, GGML_BACKEND_GRAPH_FUSION_BIAS_ACTIVATION = 1u << 1,
++    GGML_BACKEND_GRAPH_FUSION_GATED_RESIDUAL = 1u << 2, GGML_BACKEND_GRAPH_FUSION_RMS_NORM_VISION_ROPE = 1u << 3,
++    GGML_BACKEND_GRAPH_FUSION_BIAS_GELU_ERF = 1u << 4,
++};
++typedef uint32_t (*ggml_backend_set_graph_fusions_t)(ggml_backend_t backend, struct ggml_cgraph * graph, uint32_t mask);
++
++// activations outside the FP16 range stay F32 inside the matmul
++inline void ggml_mul_mat_set_lowering(ggml_tensor * a, ggml_mul_mat_lowering lowering) {
++    if (lowering == GGML_MUL_MAT_LOWERING_METAL_F32_INPUTS) {
++        ggml_prec_set_src(a, GGML_PREC_F32, 1);
++    }
++}
++inline void ggml_concat_set_lowering(ggml_tensor *, ggml_concat_lowering) {}
++inline void ggml_cont_set_lowering(ggml_tensor *, ggml_cont_lowering) {}
++inline void ggml_im2col_2d_set_lowering(ggml_tensor *, ggml_im2col_2d_lowering) {}
++inline void ggml_im2col_3d_set_lowering(ggml_tensor *, ggml_im2col_3d_lowering) {}
++inline void ggml_conv_2d_dw_set_lowering(ggml_tensor *, ggml_conv_2d_dw_lowering) {}
++inline void ggml_conv_3d_concat_pad_spatial_gemm_set_lowering(ggml_tensor *, ggml_conv_3d_concat_pad_spatial_gemm_lowering) {}
++inline void ggml_flash_attn_ext_set_lowering(ggml_tensor *, ggml_flash_attn_ext_lowering) {}
++inline void ggml_rms_norm_channels_set_lowering(ggml_tensor *, ggml_rms_norm_channels_lowering) {}
++inline void ggml_ssm_scan_set_lowering(ggml_tensor *, ggml_ssm_scan_lowering) {}
++inline void ggml_ssm_scan_set_fusion(ggml_tensor *, ggml_ssm_scan_fusion) {}
++inline void ggml_ssm_conv_set_fusion(ggml_tensor *, ggml_ssm_conv_fusion) {}
++inline void ggml_norm_set_cuda_f16(ggml_tensor *) {}
++inline void ggml_group_norm_set_cuda_affine_f16(ggml_tensor *, ggml_tensor *, ggml_tensor *) {}
++inline void ggml_conv_2d_direct_set_cuda_implicit(ggml_tensor *) {}
++inline void ggml_conv_2d_direct_set_cudnn(ggml_tensor *) {}
++inline void ggml_conv_2d_direct_set_cudnn_bias(ggml_tensor *, ggml_tensor *) {}
++inline void ggml_conv_2d_direct_set_metal_implicit(ggml_context *, ggml_tensor *) {}
++inline void ggml_conv_3d_direct_set_cuda_implicit(ggml_tensor *) {}
++inline void ggml_conv_3d_direct_set_metal_implicit(ggml_tensor *) {}
++inline void ggml_conv_3d_direct_set_cudnn(ggml_tensor *, ggml_tensor * = nullptr, bool = false, bool = false, int = -1) {}
++
++// The CUDA backend is not built here; AudioCPP calls these only for CUDA backends.
++inline void * ggml_backend_cuda_get_stream(ggml_backend_t) { return nullptr; }
++inline void ggml_backend_cuda_clear_graph(ggml_backend_t, const ggml_cgraph *) {}
++inline void ggml_backend_cuda_set_round_bf16_fusion(ggml_backend_t, bool) {}
++inline void ggml_backend_cuda_set_stream_priority(ggml_backend_t, int) {}
++inline void ggml_backend_cuda_trim_pools(ggml_backend_t) {}
++
++// AudioCPP-only tensor types. They lie outside this ggml's type range, so a
++// model or quantization option that needs one is rejected when it is loaded.
++inline constexpr ggml_type GGML_TYPE_I8_S     = static_cast<ggml_type>(GGML_TYPE_COUNT + 1);
++inline constexpr ggml_type GGML_TYPE_I2_S     = static_cast<ggml_type>(GGML_TYPE_COUNT + 2);
++inline constexpr ggml_type GGML_TYPE_TQ2_1    = static_cast<ggml_type>(GGML_TYPE_COUNT + 3);
++inline constexpr ggml_type GGML_TYPE_FP8_E4M3 = static_cast<ggml_type>(GGML_TYPE_COUNT + 4);
++
++inline constexpr ggml_unary_op GGML_UNARY_OP_RSQRT = static_cast<ggml_unary_op>(GGML_UNARY_OP_COUNT + 1);
++ggml_tensor * audiocpp_ggml_unary(ggml_context * ctx, ggml_tensor * a, ggml_unary_op op);
++// AudioCPP takes strided views of tensors whose dim 0 is not element-contiguous
++// and counts the strides from the source's data pointer.
++ggml_tensor * audiocpp_ggml_view_2d(ggml_context * ctx, ggml_tensor * a, int64_t ne0, int64_t ne1, size_t nb1, size_t offset);
++ggml_tensor * audiocpp_ggml_view_3d(ggml_context * ctx, ggml_tensor * a, int64_t ne0, int64_t ne1, int64_t ne2, size_t nb1,
++                                    size_t nb2, size_t offset);
++ggml_tensor * audiocpp_ggml_view_4d(ggml_context * ctx, ggml_tensor * a, int64_t ne0, int64_t ne1, int64_t ne2, int64_t ne3,
++                                    size_t nb1, size_t nb2, size_t nb3, size_t offset);
++// AudioCPP feeds binary ops transposed broadcast operands; backends here read
++// operands row by row, so those are made contiguous first.
++ggml_tensor * audiocpp_ggml_add(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b);
++ggml_tensor * audiocpp_ggml_sub(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b);
++ggml_tensor * audiocpp_ggml_mul(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b);
++ggml_tensor * audiocpp_ggml_div(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b);
++#ifndef AUDIOCPP_GGML_COMPAT_IMPL
++#define ggml_add(...) audiocpp_ggml_add(__VA_ARGS__)
++#define ggml_sub(...) audiocpp_ggml_sub(__VA_ARGS__)
++#define ggml_mul(...) audiocpp_ggml_mul(__VA_ARGS__)
++#define ggml_div(...) audiocpp_ggml_div(__VA_ARGS__)
++#define ggml_unary(...) audiocpp_ggml_unary(__VA_ARGS__)
++#define ggml_view_2d(...) audiocpp_ggml_view_2d(__VA_ARGS__)
++#define ggml_view_3d(...) audiocpp_ggml_view_3d(__VA_ARGS__)
++#define ggml_view_4d(...) audiocpp_ggml_view_4d(__VA_ARGS__)
++#endif
++
++ggml_tensor * ggml_round_bf16(ggml_context * ctx, ggml_tensor * a);
++ggml_tensor * ggml_diag_mask_inf(ggml_context * ctx, ggml_tensor * a, int n_past);
++ggml_tensor * ggml_affine(ggml_context * ctx, ggml_tensor * x, ggml_tensor * scale, ggml_tensor * bias, int axis);
++ggml_tensor * ggml_add_scaled(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * scale);
++ggml_tensor * ggml_mul_mat_add(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * bias);
++ggml_tensor * ggml_mul_mat_add_relu(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * bias);
++ggml_tensor * ggml_mul_mat_acc(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * acc);
++ggml_tensor * ggml_mul_mat_f16(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b);
++ggml_tensor * ggml_mul_mat_pack4(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b);
++ggml_tensor * ggml_rms_norm_channels(ggml_context * ctx, ggml_tensor * a, ggml_tensor * gamma, float eps);
++ggml_tensor * ggml_rms_norm_channels_silu(ggml_context * ctx, ggml_tensor * a, ggml_tensor * gamma, float eps);
++ggml_tensor * ggml_rms_norm_channels_silu_f16(ggml_context * ctx, ggml_tensor * a, ggml_tensor * gamma, float eps);
++ggml_tensor * ggml_rms_norm_channels_add_bias_silu(ggml_context * ctx, ggml_tensor * a, ggml_tensor * bias,
++                                                   ggml_tensor * gamma, float eps);
++ggml_tensor * ggml_rms_norm_scaled(ggml_context * ctx, ggml_tensor * a, ggml_tensor * scale, float eps);
++ggml_tensor * ggml_gelu_erf_approx(ggml_context * ctx, ggml_tensor * a);
++ggml_tensor * ggml_snake_1d(ggml_context * ctx, ggml_tensor * a, ggml_tensor * alpha);
++// snake is built from plain ops here, so no graph node carries this op
++inline constexpr ggml_op GGML_OP_SNAKE_1D = GGML_OP_COUNT;
++ggml_tensor * ggml_sage_attn2(ggml_context * ctx, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v, float scale, bool causal);
++ggml_tensor * ggml_flash_attn_f16_head40(ggml_context * ctx, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v, float scale);
++ggml_tensor * ggml_flash_attn_ext_with_bias_mask(ggml_context * ctx, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v,
++                                                 ggml_tensor * bias, ggml_tensor * mask, float scale, float max_bias,
++                                                 float logit_softcap);
++ggml_tensor * ggml_conv_1d_fast_1d_im2col(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, int s0, int p0, int d0);
++ggml_tensor * ggml_conv_2d_dw_sparse(ggml_context * ctx, ggml_tensor * weights, ggml_tensor * input, ggml_tensor * offsets);
++ggml_tensor * ggml_conv_3d_direct_f16(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, int s0, int s1, int s2,
++                                      int p0, int p1, int p2, int d0, int d1, int d2, int c, int n, int oc);
++ggml_tensor * ggml_conv_3d_concat_pad_spatial_gemm_ex(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, ggml_tensor * w,
++                                                      int lp0, int rp0, int lp1, int rp1, int lp2, int rp2,
++                                                      ggml_type dst_type);
++ggml_tensor * ggml_rope_interleaved_pairs(ggml_context * ctx, ggml_tensor * even, ggml_tensor * odd, ggml_tensor * cos,
++                                          ggml_tensor * sin);
++ggml_tensor * ggml_gru_scan(ggml_context * ctx, ggml_tensor * projected, ggml_tensor * recurrent, ggml_tensor * bias,
++                            ggml_tensor * initial);
++ggml_tensor * ggml_gru_cell_store(ggml_context * ctx, ggml_tensor * projected, ggml_tensor * recurrent, ggml_tensor * bias,
++                                  ggml_tensor * previous, ggml_tensor * sequence, int64_t frame);
++ggml_tensor * ggml_ssm_scan_mamba1(ggml_context * ctx, ggml_tensor * state, ggml_tensor * x, ggml_tensor * projected,
++                                   ggml_tensor * A, ggml_tensor * ids, ggml_tensor * dt_w, ggml_tensor * dt_bias,
++                                   ggml_tensor * D, ggml_tensor * gate);
++ggml_tensor * ggml_ssm_conv_causal_silu(ggml_context * ctx, ggml_tensor * x, ggml_tensor * w, ggml_tensor * bias);
++ggml_tensor * ggml_convrot_linear(ggml_context * ctx, ggml_tensor * weight_i8, ggml_tensor * input,
++                                  ggml_tensor * weight_scale, ggml_tensor * bias, int group_size);
++ggml_tensor * ggml_im2col_asym(ggml_context * ctx, ggml_tensor * a, ggml_tensor * b, int s0, int s1, int lp0, int rp0,
++                               int p1, int d0, int d1, bool is_2D, ggml_type dst_type);
++ggml_tensor * ggml_col2im_1d_ext(ggml_context * ctx, ggml_tensor * a, int s0, int oc, int p0, ggml_col2im_1d_layout layout);
++ggml_tensor * ggml_ssm_scan(ggml_context * ctx, ggml_tensor * s, ggml_tensor * x, ggml_tensor * dt, ggml_tensor * A,
++                            ggml_tensor * B, ggml_tensor * C, ggml_tensor * ids);
++ggml_tensor * ggml_gated_delta_net(ggml_context * ctx, ggml_tensor * q, ggml_tensor * k, ggml_tensor * v, ggml_tensor * g,
++                                   ggml_tensor * beta, ggml_tensor * state);
++
++void ggml_graph_set_n_nodes(ggml_cgraph * cgraph, int n_nodes);
++ggml_cgraph * ggml_graph_slice(ggml_context * ctx, ggml_cgraph * graph, int begin, int end);
++
++typedef enum ggml_status (*ggml_backend_region_callback)(ggml_backend_t backend, struct ggml_cgraph * region, void * user_data);
++struct ggml_backend_graph_region {
++    struct ggml_tensor * const * nodes;
++    size_t n_nodes;
++    struct ggml_tensor * const * outputs;
++    size_t n_outputs;
++    struct ggml_tensor * const * deferred_eval;
++    size_t n_deferred_eval;
++    ggml_backend_region_callback compute;
++    void * user_data;
++};
++ggml_backend_t ggml_backend_dev_init_with_impl(ggml_backend_dev_t device, const char * impl, const char * params);
++size_t ggml_backend_buffer_get_sub_buffers(ggml_backend_buffer_t buffer, ggml_backend_buffer_t const ** children);
++inline const char * ggml_backend_get_impl(ggml_backend_t) { return "default"; }
++bool ggml_backend_sched_set_regions(ggml_backend_sched_t sched, const ggml_backend_graph_region * regions, size_t count);
++
++#endif

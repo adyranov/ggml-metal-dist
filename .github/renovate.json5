@@ -37,25 +37,14 @@
     },
     {
       customType: "regex",
-      description: "Track CrispASR upstream releases (semver)",
+      description: "Track audio.cpp upstream (pin main commit digest)",
       managerFilePatterns: ["/^manifest\\.json$/"],
       matchStrings: [
-        '"upstream_url":\\s*"https://github\\.com/CrispStrobe/CrispASR\\.git",\\s*"upstream_ref":\\s*"(?<currentValue>[^"]+)"',
+        '"upstream_url":\\s*"https://github\\.com/0xShug0/audio\\.cpp\\.git",\\s*"upstream_ref":\\s*"(?<currentDigest>[0-9a-f]{40})"',
       ],
-      depNameTemplate: "CrispStrobe/CrispASR",
-      datasourceTemplate: "github-tags",
-      versioningTemplate: "semver",
-    },
-    {
-      customType: "regex",
-      description: "Track acestep.cpp upstream (no tags: pin master commit digest)",
-      managerFilePatterns: ["/^manifest\\.json$/"],
-      matchStrings: [
-        '"upstream_url":\\s*"https://github\\.com/ServeurpersoCom/acestep\\.cpp\\.git",\\s*"upstream_ref":\\s*"(?<currentDigest>[0-9a-f]{40})"',
-      ],
-      depNameTemplate: "ServeurpersoCom/acestep.cpp",
-      packageNameTemplate: "https://github.com/ServeurpersoCom/acestep.cpp.git",
-      currentValueTemplate: "master",
+      depNameTemplate: "0xShug0/audio.cpp",
+      packageNameTemplate: "https://github.com/0xShug0/audio.cpp.git",
+      currentValueTemplate: "main",
       datasourceTemplate: "git-refs",
     },
   ],
@@ -80,7 +69,7 @@
     },
     {
       description: "High-frequency upstreams — batch weekly to reduce noise",
-      matchDepNames: ["ggml-org/llama.cpp", "leejet/stable-diffusion.cpp"],
+      matchDepNames: ["ggml-org/llama.cpp", "leejet/stable-diffusion.cpp", "0xShug0/audio.cpp"],
       schedule: ["before 6am on Monday"],
       minimumReleaseAge: "2 days",
       groupName: "upstream-weekly",
@@ -91,7 +80,7 @@
     },
     {
       description: "Low-frequency upstreams — individual PRs per dep",
-      matchDepNames: ["ggml-org/ggml", "CrispStrobe/CrispASR", "ServeurpersoCom/acestep.cpp"],
+      matchDepNames: ["ggml-org/ggml"],
       schedule: ["at any time"],
       minimumReleaseAge: "2 days",
       branchPrefix: "renovate/upstream-",

@@ -11,8 +11,7 @@ Central docs for the Metal-enabled ggml patch and the tools built from it. Agent
 | [stable-diffusion-cpp.md](stable-diffusion-cpp.md) | 🎨 stable-diffusion-cpp build targets and validation |
 | [benchmarking.md](benchmarking.md) | 📊 `fork.sh` smoke/full validation and A/B benchmarking |
 
-| [crispasr.md](crispasr.md) | 🎙️ CrispASR unified ASR CLI, validation, ggml injection |
-| [acestep-cpp.md](acestep-cpp.md) | 🎵 acestep.cpp music generation, validation, custom ggml ops |
+| [audio-cpp.md](audio-cpp.md) | 🔊 audio.cpp speech, TTS and music, validation, ggml injection |
 | [gui.md](gui.md) | 🖥️ The tools' built-in browser UIs |
 | [release-process.md](release-process.md) | 🏷️ Versioning, CI workflows, cutting a release |
 

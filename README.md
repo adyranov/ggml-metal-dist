@@ -15,8 +15,7 @@ This repo orchestrates Metal builds of these upstream projects (each pinned by `
 | [adyranov/ggml](https://github.com/adyranov/ggml) | Metal patch (`metal-intel-mac`), code only |
 | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | LLM inference (`llama-cpp`) |
 | [leejet/stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | Image generation (`stable-diffusion-cpp`) |
-| [CrispStrobe/CrispASR](https://github.com/CrispStrobe/CrispASR) | Speech-to-text, diarization and TTS across many model families (`crispasr`) |
-| [ServeurpersoCom/acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp) | Music generation (`acestep-cpp`) |
+| [0xShug0/audio.cpp](https://github.com/0xShug0/audio.cpp) | Speech-to-text, diarization, TTS and voice cloning, music generation and other audio tasks (`audio-cpp`) |
 
 App compatibility patches live under `patches/<app>/`. The patched ggml fork internals are documented in [`docs/ggml-metal-patch.md`](docs/ggml-metal-patch.md).
 
@@ -28,11 +27,10 @@ Prebuilt, Metal-enabled binaries are published as [GitHub Release](https://githu
 brew tap adyranov/tap
 brew install adyranov/tap/llama-cpp              # llama.cpp
 brew install adyranov/tap/stable-diffusion-cpp   # stable-diffusion.cpp
-brew install adyranov/tap/crispasr               # CrispASR (speech-to-text, TTS)
-brew install adyranov/tap/acestep-cpp            # acestep.cpp (music generation)
+brew install adyranov/tap/audio-cpp              # audio.cpp (speech-to-text, TTS, music generation)
 ```
 
-Per-tool details: [llama-cpp](docs/llama-cpp.md) · [stable-diffusion-cpp](docs/stable-diffusion-cpp.md) · [crispasr](docs/crispasr.md) · [acestep-cpp](docs/acestep-cpp.md).
+Per-tool details: [llama-cpp](docs/llama-cpp.md) · [stable-diffusion-cpp](docs/stable-diffusion-cpp.md) · [audio-cpp](docs/audio-cpp.md).
 
 ## 🖥️ GPU compatibility & validation
 
@@ -73,16 +71,6 @@ Intel Mac, discrete AMD GPU (16 GB). Regenerate with `./scripts/fork.sh report`;
 | stable-diffusion-cpp | qwen-image-2.1-turbo | `qwen-image-2.1-turbo-Q4_K_M.gguf` | 1024x1024 image, 8 steps | 50.3 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
 | stable-diffusion-cpp | qwen-image-2.1-turbo-edit | `qwen-image-2.1-turbo-Q4_K_M.gguf` | 1024x1024 image edit, 8 steps | 69.8 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
 | stable-diffusion-cpp | fastwan2.2-ti2v-5b | `FastWan2.2-TI2V-5B-q8_0.gguf` | 704x416 video, 3 steps | 21.4 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| crispasr | parakeet-tdt-0.6b-v3 | `parakeet-tdt-0.6b-v3-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.77 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| crispasr | cohere-transcribe-2.0 | `cohere-transcribe-2-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.73 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| crispasr | whisper-large-v3-turbo | `ggml-large-v3-turbo.bin` | transcribe jfk.wav (11 s) | 1.58 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| crispasr | cohere-transcribe-2.0-nano | `cohere-transcribe-2-nano-q8_0.gguf` | transcribe jfk.wav (11 s) | 0.48 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| crispasr | nemotron-3.5-asr-streaming-0.6b | `nemotron-3.5-asr-streaming-0.6b-q8_0.gguf` | transcribe jfk.wav (11 s) | 1.10 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| crispasr | parakeet-tdt-0.6b-v3-diarize | `parakeet-tdt-0.6b-v3-q4_k.gguf` | transcribe jfk.wav (11 s) | 0.78 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| crispasr | kokoro-82m | `kokoro-82m-q8_0.gguf` | speak one sentence | 1.32 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| crispasr | qwen3-tts-1.7b | `qwen3-tts-12hz-1.7b-base-q8_0.gguf` | speak one sentence | 1.78 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| crispasr | omnivoice | `omnivoice-q8_0.gguf` | speak one sentence | 2.11 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
-| acestep-cpp | acestep-turbo-4B | `acestep-v15-turbo-Q8_0.gguf` | 60 s song, 8 steps | 18 s | `1431d97953ed` 2026-12-24, 1 run after 1 warm-up |
 
 <!-- benchmarks:end -->
 

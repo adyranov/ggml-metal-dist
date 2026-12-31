@@ -20,33 +20,27 @@
       "url": "https://github.com/adyranov/ggml.git",
       "branch": "metal-intel-mac",
       "upstream_url": "https://github.com/ggml-org/ggml.git",
-      "upstream_ref": "v1.3.0"
+      "upstream_ref": "v1.4.0"
     },
     "llama-cpp": {
       "upstream_url": "https://github.com/ggml-org/llama.cpp.git",
-      "upstream_ref": "b13560"
+      "upstream_ref": "b13871"
     },
     "stable-diffusion-cpp": {
       "upstream_url": "https://github.com/leejet/stable-diffusion.cpp.git",
-      "upstream_ref": "master-1261-c6293da",
+      "upstream_ref": "master-1352-400a530",
       "patches": [
         "patches/stable-diffusion-cpp/0001-gate-server-example-build.patch",
         "patches/stable-diffusion-cpp/0002-metal-im2col-unified-memory-only.patch"
       ]
     },
-    "crispasr": {
-      "upstream_url": "https://github.com/CrispStrobe/CrispASR.git",
-      "upstream_ref": "v0.8.61",
+    "audio-cpp": {
+      "upstream_url": "https://github.com/0xShug0/audio.cpp.git",
+      "upstream_ref": "9297cc8ef65998a77117fe8b3efdfa07ee3618dd",
+      "ggml_path": "external/ggml",
       "patches": [
-        "patches/crispasr/0001-injected-ggml-api-compat.patch",
-        "patches/crispasr/0002-indextts-aa-native.patch"
-      ]
-    },
-    "acestep-cpp": {
-      "upstream_url": "https://github.com/ServeurpersoCom/acestep.cpp.git",
-      "upstream_ref": "dea01b490beb0a58dfd6d4b8d37bfb8392236176",
-      "patches": [
-        "patches/acestep-cpp/0001-cmake-runtime-output-bin.patch"
+        "patches/audio-cpp/0001-injected-ggml-api-compat.patch",
+        "patches/audio-cpp/0002-metal-performance.patch"
       ]
     }
   },
@@ -536,8 +530,8 @@
         ]
       }
     },
-    "crispasr": {
-      "repo": "crispasr",
+    "audio-cpp": {
+      "repo": "audio-cpp",
       "pipelines": [
         "compile",
         "prefetch",
@@ -548,206 +542,142 @@
       ],
       "cmake_flags": [
         "-DCMAKE_BUILD_TYPE=Release",
-        "-DGGML_METAL=ON",
+        "-DENGINE_ENABLE_METAL=ON",
         "-DGGML_METAL_EMBED_LIBRARY=ON",
         "-DBUILD_SHARED_LIBS=OFF",
-        "-DCRISPASR_USE_SYSTEM_GGML=OFF",
-        "-DCRISPASR_BUILD_TESTS=OFF",
-        "-DCRISPASR_BUILD_EXAMPLES=ON",
-        "-DCRISPASR_BUILD_SERVER=OFF",
-        "-DCRISPASR_SDL2=OFF",
-        "-DCRISPASR_CURL=OFF"
+        "-DENGINE_ENABLE_NATIVE_CPU=OFF",
+        "-DENGINE_ENABLE_OPENMP=OFF",
+        "-DAUDIOCPP_DEPLOYMENT_BUILD=ON",
+        "-DAUDIOCPP_MODEL_SET=full",
+        "-DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=ON"
+      ],
+      "build_targets": [
+        "audiocpp_cli",
+        "audiocpp_server",
+        "audiocpp_gguf"
       ],
       "install_targets": [
-        "crispasr",
-        "crispasr-quantize"
+        "audiocpp_cli",
+        "audiocpp_server",
+        "audiocpp_gguf"
       ],
       "binaries": [
-        "crispasr",
-        "crispasr-quantize"
+        "audiocpp_cli",
+        "audiocpp_server",
+        "audiocpp_gguf"
       ],
       "depends_on": [],
       "models": {
         "smoke": [
           {
-            "name": "whisper-tiny.en",
-            "backend": "",
-            "repo": "ggerganov/whisper.cpp",
-            "file": "ggml-tiny.en.bin",
-            "expected": "country fellow americans"
-          },
-          {
-            "name": "parakeet-tdt_ctc-110m",
-            "backend": "parakeet",
-            "repo": "cstr/parakeet-tdt_ctc-110m-GGUF",
-            "file": "parakeet-tdt_ctc-110m-q4_k.gguf",
-            "expected": "country fellow americans"
-          },
-          {
-            "name": "kokoro-82m",
-            "repo": "cstr/kokoro-82m-GGUF",
-            "file": "kokoro-82m-q8_0.gguf",
-            "expected": "quick brown fox lazy dog",
-            "backend": "kokoro",
-            "tts": "The quick brown fox jumps over the lazy dog.",
-            "voice_repo": "cstr/kokoro-voices-GGUF",
-            "voice_file": "kokoro-voice-af_heart.gguf",
+            "name": "cohere-transcribe-2.0-nano",
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-nano-q8_0.gguf",
+            "task": "asr",
+            "family": "cohere_asr2",
+            "expected": "solar forecast backup radios",
+            "media": "assets/resources/four_speaker_short.wav",
             "license": "Apache-2.0"
+          },
+          {
+            "name": "sortformer-diar-4spk-v1",
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "Sortformer-Diar-4spk-v1-GGUF/sortformer-diar-4spk-v1-q8_0.gguf",
+            "task": "diar",
+            "family": "sortformer_diar",
+            "expected": "4",
+            "media": "assets/resources/four_speaker_short.wav"
           }
         ],
         "full": [
           {
             "name": "parakeet-tdt-0.6b-v3",
-            "backend": "parakeet",
-            "repo": "cstr/parakeet-tdt-0.6b-v3-GGUF",
-            "file": "parakeet-tdt-0.6b-v3-q4_k.gguf",
-            "expected": "country fellow americans"
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-q8_0.gguf",
+            "task": "asr",
+            "family": "parakeet_tdt",
+            "expected": "solar forecast backup radios",
+            "media": "assets/resources/four_speaker_short.wav"
           },
           {
             "name": "cohere-transcribe-2.0",
-            "backend": "cohere_v2",
-            "repo": "cstr/cohere-transcribe-2.0-GGUF",
-            "file": "cohere-transcribe-2-q4_k.gguf",
-            "expected": "country fellow americans",
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-q8_0.gguf",
+            "task": "asr",
+            "family": "cohere_asr2",
+            "expected": "solar forecast backup radios",
+            "media": "assets/resources/four_speaker_short.wav",
             "license": "Apache-2.0"
           },
           {
-            "name": "whisper-large-v3-turbo",
-            "backend": "",
-            "repo": "ggerganov/whisper.cpp",
-            "file": "ggml-large-v3-turbo.bin",
-            "expected": "country fellow americans",
-            "license": "MIT"
-          },
-          {
             "name": "cohere-transcribe-2.0-nano",
-            "backend": "cohere_v2",
-            "repo": "cstr/cohere-transcribe-2.0-nano-GGUF",
-            "file": "cohere-transcribe-2-nano-q8_0.gguf",
-            "expected": "country fellow americans",
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-nano-q8_0.gguf",
+            "task": "asr",
+            "family": "cohere_asr2",
+            "expected": "solar forecast backup radios",
+            "media": "assets/resources/four_speaker_short.wav",
             "license": "Apache-2.0"
           },
           {
             "name": "nemotron-3.5-asr-streaming-0.6b",
-            "backend": "nemotron",
-            "repo": "cstr/nemotron-3.5-asr-streaming-0.6b-GGUF",
-            "file": "nemotron-3.5-asr-streaming-0.6b-q8_0.gguf",
-            "expected": "country fellow americans"
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "Nemotron-3.5-ASR-Streaming-0.6B-GGUF/nemotron-3.5-asr-streaming-0.6b-q8_0.gguf",
+            "task": "asr",
+            "family": "nemotron_asr",
+            "expected": "solar forecast backup radios",
+            "media": "assets/resources/four_speaker_short.wav"
           },
           {
-            "name": "parakeet-tdt-0.6b-v3-diarize",
-            "backend": "parakeet",
-            "repo": "cstr/parakeet-tdt-0.6b-v3-GGUF",
-            "file": "parakeet-tdt-0.6b-v3-q4_k.gguf",
-            "expected": "speaker country fellow americans",
-            "args": "--diarize --diarize-method sortformer --diarize-model {companion}",
-            "companion_repo": "nvidia/Nemotron-3-Diarization",
-            "companion_file": "Nemotron-3-Diarization.q8_0.gguf"
+            "name": "sortformer-diar-4spk-v1",
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "Sortformer-Diar-4spk-v1-GGUF/sortformer-diar-4spk-v1-q8_0.gguf",
+            "task": "diar",
+            "family": "sortformer_diar",
+            "expected": "4",
+            "media": "assets/resources/four_speaker_short.wav"
           },
           {
             "name": "kokoro-82m",
-            "repo": "cstr/kokoro-82m-GGUF",
-            "file": "kokoro-82m-q8_0.gguf",
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf",
+            "task": "tts",
+            "family": "kokoro_tts",
             "expected": "quick brown fox lazy dog",
-            "backend": "kokoro",
-            "tts": "The quick brown fox jumps over the lazy dog.",
-            "voice_repo": "cstr/kokoro-voices-GGUF",
-            "voice_file": "kokoro-voice-af_heart.gguf",
+            "text": "The quick brown fox jumps over the lazy dog.",
+            "args": "--language en-us --voice-id af_heart",
             "license": "Apache-2.0"
           },
           {
-            "name": "qwen3-tts-1.7b",
-            "repo": "cstr/qwen3-tts-1.7b-base-GGUF",
-            "file": "qwen3-tts-12hz-1.7b-base-q8_0.gguf",
+            "name": "qwen3-tts-1.7b-base",
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf",
+            "task": "tts",
+            "family": "qwen3_tts",
             "expected": "quick brown fox lazy dog",
-            "backend": "qwen3-tts-1.7b-base",
-            "tts": "The quick brown fox jumps over the lazy dog.",
-            "voice_repo": "cstr/qwen3-tts-voices-GGUF",
-            "voice_file": "qwen3-tts-voice-1.7b-designed.gguf",
-            "codec_repo": "cstr/qwen3-tts-tokenizer-12hz-GGUF",
-            "codec_file": "qwen3-tts-tokenizer-12hz.gguf",
-            "args": "--i-have-rights",
+            "text": "The quick brown fox jumps over the lazy dog.",
+            "media": "assets/asr_validation/librispeech/librispeech_test_clean_6930-75918-0001.wav",
+            "ref_text": "The English forwarded to the French baskets of flowers of which they had made a plentiful provision to greet the arrival of the young princess. The French in return invited the English to a supper which was to be given the next day.",
             "license": "Apache-2.0"
           },
           {
             "name": "omnivoice",
-            "repo": "cstr/omnivoice-GGUF",
-            "file": "omnivoice-q8_0.gguf",
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "OmniVoice-GGUF/omnivoice-q8_0.gguf",
+            "task": "tts",
+            "family": "omnivoice",
             "expected": "quick brown fox lazy dog",
-            "backend": "omnivoice",
-            "tts": "The quick brown fox jumps over the lazy dog.",
-            "codec_repo": "cstr/omnivoice-GGUF",
-            "codec_file": "omnivoice-tokenizer-f16.gguf",
-            "args": "--speaker-identity synthetic",
+            "text": "The quick brown fox jumps over the lazy dog.",
             "license": "OmniVoice and Boson tokenizer terms"
-          }
-        ]
-      }
-    },
-    "acestep-cpp": {
-      "repo": "acestep-cpp",
-      "pipelines": [
-        "compile",
-        "prefetch",
-        "run",
-        "integration",
-        "performance",
-        "release"
-      ],
-      "exclude_test_archs": [
-        "arm64",
-        "x86_64"
-      ],
-      "cmake_flags": [
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DGGML_METAL=ON",
-        "-DGGML_METAL_EMBED_LIBRARY=ON",
-        "-DBUILD_SHARED_LIBS=OFF"
-      ],
-      "install_targets": [
-        "ace-synth",
-        "ace-lm",
-        "ace-server",
-        "ace-understand",
-        "neural-codec",
-        "mp3-codec",
-        "quantize"
-      ],
-      "binaries": [
-        "ace-synth",
-        "ace-lm",
-        "ace-server",
-        "ace-understand",
-        "neural-codec",
-        "mp3-codec",
-        "quantize"
-      ],
-      "depends_on": [],
-      "models": {
-        "smoke": [
+          },
           {
-            "name": "acestep-turbo-0.6B",
-            "repo": "Serveurperso/ACE-Step-1.5-GGUF",
-            "lm": "acestep-5Hz-lm-0.6B-Q8_0.gguf",
-            "enc": "Qwen3-Embedding-0.6B-Q8_0.gguf",
-            "dit": "acestep-v15-turbo-Q4_K_M.gguf",
-            "vae": "vae-BF16.gguf",
-            "caption": "Upbeat acoustic folk song with gentle guitar and warm vocals",
-            "steps": 8,
-            "duration": 5.0
-          }
-        ],
-        "full": [
-          {
-            "name": "acestep-turbo-4B",
-            "repo": "Serveurperso/ACE-Step-1.5-GGUF",
-            "lm": "acestep-5Hz-lm-4B-Q8_0.gguf",
-            "enc": "Qwen3-Embedding-0.6B-Q8_0.gguf",
-            "dit": "acestep-v15-turbo-Q8_0.gguf",
-            "vae": "vae-BF16.gguf",
-            "caption": "Upbeat pop rock anthem with driving electric guitars and punchy drums",
-            "steps": 8,
-            "duration": 60.0
+            "name": "ace-step-1.5-turbo",
+            "repo": "audio-cpp/audio.cpp-gguf",
+            "file": "ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf",
+            "task": "gen",
+            "family": "ace_step",
+            "text": "Upbeat pop rock anthem with driving electric guitars and punchy drums",
+            "args": "--duration-seconds 30 --num-inference-steps 8"
           }
         ]
       }

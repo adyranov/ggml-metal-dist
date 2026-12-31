@@ -435,6 +435,13 @@ _LLAMA_TASKS = {
     "rerank": "rank three documents",
 }
 
+_AUDIOCPP_TASKS = {
+    "asr": "transcribe four_speaker_short.wav (28 s)",
+    "diar": "diarize four_speaker_short.wav (28 s)",
+    "tts": "speak one sentence",
+    "gen": "30 s song, 8 steps",
+}
+
 
 def _medians(artifact: dict[str, Any]) -> dict[tuple[str, str], tuple[float, str]]:
     return {
@@ -476,26 +483,14 @@ def _cell(
             f"{entry['width']}x{entry['height']} {kind}, {entry['steps']} steps",
             "failed" if s is None else f"{s:.1f} s",
         )
-    if tool == "crispasr":
-        if entry.get("tts"):
-            s = get("wall")
-            return "speak one sentence", "failed" if s is None else f"{s:.2f} s"
-        rt = get("realtime")
-        if rt is not None:
-            return "transcribe jfk.wav (11 s)", f"{rt:.1f}x realtime"
-        s = get("wall")
-        return "transcribe jfk.wav (11 s)", "failed" if s is None else f"{s:.2f} s"
-    if tool == "acestep-cpp":
-        s = get("s/total")
-        return (
-            f"{entry['duration']:g} s song, {entry['steps']} steps",
-            "failed" if s is None else f"{s:.0f} s",
-        )
+    if tool == "audio-cpp":
+        s = get("s/run")
+        return _AUDIOCPP_TASKS[entry["task"]], "failed" if s is None else f"{s:.2f} s"
     raise ValueError(f"no README layout for tool {tool}")
 
 
 def _model_file(entry: dict[str, Any]) -> str:
-    raw = entry.get("file") or entry.get("file_tpl") or entry.get("dit", "")
+    raw = entry.get("file") or entry.get("file_tpl", "")
     return raw.replace("{quant}", "Q8_0").rsplit("/", 1)[-1]
 
 
