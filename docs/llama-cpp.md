@@ -34,10 +34,18 @@ Models with an MTP head (Qwen4-35B-A3B, with its n-gram table in place as the se
 
 ```sh
 llama-server -m Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf -ngl 999 -fa on \
-    --spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-p-min 0.6
+    --spec-type draft-mtp,ngram-mod --spec-draft-n-max 3 --spec-draft-p-min 0.6
 ```
 
-On an Intel Mac with a discrete AMD GPU (greedy, 256 tokens): code 68 → 110 t/s, prose 68 → 72 t/s. More than 3 drafts gains nothing on code and loses on prose; `--spec-draft-p-min 0.6` stops drafting when the head is unsure. N-gram drafting (`--spec-type ngram-mod`) only helps when the output repeats the context, such as edits of code in the prompt.
+`draft-mtp,ngram-mod` lets the MTP head draft and adds n-gram drafts where the output repeats the context, such as edits of code in the prompt. On an Intel Mac with a discrete AMD GPU (greedy, a fresh server per request, t/s):
+
+| Workload | none | `draft-mtp` | `ngram-mod` | `draft-mtp,ngram-mod` |
+|---|---|---|---|---|
+| write a function (256 tokens) | 103 | 139 | 97 | 140 |
+| explain in prose (256 tokens) | 101 | 89 | 100 | 87 |
+| rename a function in a 6 KB file (1717 tokens) | 101 | 138 | 157 | 172 |
+
+Running the MTP head costs about 12% on prose whatever `--spec-draft-p-min` is (0.6, 0.8 and 0.9 measure the same), so serve prose without speculation. More than 3 drafts gains nothing on code and loses on prose. N-gram drafting remembers earlier answers of the same server, so a repeated request drafts from its own previous output: benchmark it with a fresh server.
 
 ## 🎛️ Long prompts and long contexts
 

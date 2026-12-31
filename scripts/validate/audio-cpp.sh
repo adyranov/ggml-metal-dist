@@ -163,7 +163,7 @@ run_audio_cpp() {
 # observation per run. The CLI is one-shot, so warm is reported as unsupported.
 bench_audio_cpp() {
     local repo_ref name repo file task family expected media text ref_text extra
-    local i start end elapsed
+    local i start end elapsed model
     bench_reset
     bench_preamble "$TOOL" "$RUN_BUILD"
     [ -x "$AUDIOCPP_CLI" ] || die "audiocpp_cli not found at $AUDIOCPP_CLI"
@@ -181,12 +181,14 @@ bench_audio_cpp() {
             bench_row "$name" "s/run" "n/a"
             continue
         fi
+        # a TTS round trip fetches the check model into HF_FILE
+        model=$HF_FILE
         for ((i = 0; i < ${BENCH_WARMUPS:-0}; i++)); do
-            run_model "$name" "$HF_FILE" "$task" "$family" "$expected" "$media" "$text" "$ref_text" "$extra" >/dev/null 2>&1 || true
+            run_model "$name" "$model" "$task" "$family" "$expected" "$media" "$text" "$ref_text" "$extra" >/dev/null 2>&1 || true
         done
         for ((i = 0; i < ${BENCH_RUNS:-1}; i++)); do
             start=$(benchmark_now)
-            if ! SKIP_ROUNDTRIP=1 run_model "$name" "$HF_FILE" "$task" "$family" "$expected" "$media" "$text" "$ref_text" "$extra" >/dev/null 2>&1; then
+            if ! SKIP_ROUNDTRIP=1 run_model "$name" "$model" "$task" "$family" "$expected" "$media" "$text" "$ref_text" "$extra" >/dev/null 2>&1; then
                 bench_warn "${name}: run ${i} failed"
                 bench_row "$name" "s/run" "n/a"
                 continue

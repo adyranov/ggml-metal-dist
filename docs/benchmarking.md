@@ -60,6 +60,8 @@ Builds each model-serving tool against the fork and runs `dist.sh validate <tool
 
 The `ggml` tool is left out: it measures single ops, not models. The per-tool JSON artifacts stay in `bench-results/report-<UTC>-<pid>/`.
 
+Start a report with the GPU idle and cool. Right after the ggml test suite, decode measured 6-10% low (Gemma-4-26B-A4B tg128 125 vs 142 t/s). Right after the stable-diffusion-cpp models, the large audio-cpp models ran up to 3x slower (ACE-Step 28.6 vs 10.2 s). In either case, rerun the affected tools with `--tools`.
+
 ## 🔍 Reading the verdict
 
 `benchmark.py ab results.jsonl` groups samples by case and metric, takes the per-side median and a robust spread (MAD / median), and reports the change of B against A in percent. The verdict is direction-aware:
