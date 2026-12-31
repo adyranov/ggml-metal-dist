@@ -24,11 +24,11 @@
     },
     "llama-cpp": {
       "upstream_url": "https://github.com/ggml-org/llama.cpp.git",
-      "upstream_ref": "b13560"
+      "upstream_ref": "b13782"
     },
     "stable-diffusion-cpp": {
       "upstream_url": "https://github.com/leejet/stable-diffusion.cpp.git",
-      "upstream_ref": "master-1261-c6293da",
+      "upstream_ref": "master-1352-400a530",
       "patches": [
         "patches/stable-diffusion-cpp/0001-gate-server-example-build.patch",
         "patches/stable-diffusion-cpp/0002-metal-im2col-unified-memory-only.patch"
