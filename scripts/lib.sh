@@ -574,7 +574,7 @@ bench_emit() {
         if [ -n "$output" ]; then
             artifact=$output
         else
-            artifact=${BENCH_OUTPUT_DIR:-$VALIDATE_WORK/benchmarks}/${tool}-${ref}-${mode}-$(date +%Y-%m-%d).json
+            artifact=${BENCH_OUTPUT_DIR:-$VALIDATE_WORK/benchmarks}/${tool}-${ref//\//-}-${mode}-$(date +%Y-%m-%d).json
         fi
         mkdir -p "$(dirname "$artifact")"
         meta_json=$(bench_meta_json "$tool" "$ref" "$mode" "$runs" "$warmups")

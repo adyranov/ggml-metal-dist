@@ -18,13 +18,13 @@
   "repos": {
     "ggml": {
       "url": "https://github.com/adyranov/ggml.git",
-      "branch": "metal-intel-mac",
+      "branch": "release/1.4.0",
       "upstream_url": "https://github.com/ggml-org/ggml.git",
       "upstream_ref": "v1.4.0"
     },
     "llama-cpp": {
       "upstream_url": "https://github.com/ggml-org/llama.cpp.git",
-      "upstream_ref": "b13871"
+      "upstream_ref": "b13893"
     },
     "stable-diffusion-cpp": {
       "upstream_url": "https://github.com/leejet/stable-diffusion.cpp.git",
@@ -36,7 +36,7 @@
     },
     "audio-cpp": {
       "upstream_url": "https://github.com/0xShug0/audio.cpp.git",
-      "upstream_ref": "9297cc8ef65998a77117fe8b3efdfa07ee3618dd",
+      "upstream_ref": "c9cdba296130a9e214416ef28d81ed79f1c5a87b",
       "ggml_path": "external/ggml",
       "patches": [
         "patches/audio-cpp/0001-injected-ggml-api-compat.patch",
