@@ -54,7 +54,7 @@ EOF
 Usage: fork.sh report --host LABEL [--fork DIR] [--tools a,b] [--runs N] [--readme FILE] [--dry-run]
 
 Benchmark every full-tier model of the model-serving tools (llama-cpp,
-stable-diffusion-cpp, crispasr, acestep-cpp) against the fork, one tool at a
+stable-diffusion-cpp, audio-cpp) against the fork, one tool at a
 time, and write its rows into the table between the benchmark markers of
 README.md; the rows of tools not run are kept. llama-cpp runs llama-bench
 in-process repetitions (warm, median of 3); the other tools time each workload end
@@ -99,7 +99,7 @@ REPS=
 RUNS=
 HOST=
 README=$DIST_ROOT/README.md
-REPORT_TOOLS="llama-cpp stable-diffusion-cpp crispasr acestep-cpp"
+REPORT_TOOLS="llama-cpp stable-diffusion-cpp audio-cpp"
 ENV_A=
 ENV_B=
 OPTS=" "

@@ -1,0 +1,633 @@
+diff --git a/include/engine/framework/core/backend_weight_store.h b/include/engine/framework/core/backend_weight_store.h
+index 54126762..b7707ab4 100644
+--- a/include/engine/framework/core/backend_weight_store.h
++++ b/include/engine/framework/core/backend_weight_store.h
+@@ -18,6 +18,7 @@
+ #include <stdexcept>
+ #include <string>
+ #include <string_view>
++#include <thread>
+ #include <utility>
+ #include <vector>
+
+@@ -100,6 +101,19 @@ public:
+         const TensorShape & tensor_shape) {
+         const auto resolved_type = type_for_storable_loaded_tensor(source, tensor_name, storage_type, tensor_shape);
+         auto value = make_backend_tensor(tensor_shape, assets::ggml_type_for_tensor_storage(resolved_type));
++        // a reshape that keeps the stored type uploads straight from the source, as load_tensor does
++        if (assets::ggml_type_for_tensor_storage(assets::tensor_storage_type_for_dtype(
++                source.require_metadata(tensor_name).dtype)) == value.tensor->type) {
++            PendingUpload upload;
++            upload.tensor = value.tensor;
++            upload.source = &source;
++            upload.name = std::string(tensor_name);
++            upload.storage_type = resolved_type;
++            upload.expected_shape = expected_source_shape;
++            upload.kind = PendingUploadKind::Tensor;
++            pending_.push_back(std::move(upload));
++            return value;
++        }
+         const auto data = require_tensor_as_shape(source, tensor_name, resolved_type, expected_source_shape, tensor_shape);
+         append_upload(value.tensor, data.bytes);
+         return value;
+@@ -511,14 +525,28 @@ private:
+         }
+         const int64_t rows = shape.prefix_elements();
+         std::vector<std::byte> bytes(static_cast<size_t>(rows) * ggml_row_size(type, elements_per_row));
+-        const size_t written = ggml_quantize_chunk(
+-            type,
+-            values.data(),
+-            bytes.data(),
+-            0,
+-            rows,
+-            elements_per_row,
+-            nullptr);
++        // derived weights are requantized on every load, so the rows are split across cores
++        ggml_quantize_init(type);
++        const int64_t workers = std::clamp<int64_t>(
++            rows * elements_per_row / (int64_t{1} << 18), 1, std::max(1u, std::thread::hardware_concurrency()));
++        const int64_t rows_per_worker = (rows + workers - 1) / workers;
++        std::vector<size_t> chunk_bytes(static_cast<size_t>(workers), 0);
++        std::vector<std::thread> threads;
++        for (int64_t w = 0; w * rows_per_worker < rows; ++w) {
++            const int64_t first = w * rows_per_worker;
++            const int64_t count = std::min(rows_per_worker, rows - first);
++            threads.emplace_back([&, w, first, count] {
++                chunk_bytes[static_cast<size_t>(w)] = ggml_quantize_chunk(
++                    type, values.data(), bytes.data(), first * elements_per_row, count, elements_per_row, nullptr);
++            });
++        }
++        for (auto & thread : threads) {
++            thread.join();
++        }
++        size_t written = 0;
++        for (const size_t chunk : chunk_bytes) {
++            written += chunk;
++        }
+         if (written != bytes.size()) {
+             throw std::runtime_error(name_ + " derived quantized tensor byte size mismatch");
+         }
+diff --git a/src/community_models/vieneu_v3_turbo/session.cpp b/src/community_models/vieneu_v3_turbo/session.cpp
+index 7e87f614..8f873706 100644
+--- a/src/community_models/vieneu_v3_turbo/session.cpp
++++ b/src/community_models/vieneu_v3_turbo/session.cpp
+@@ -334,7 +334,9 @@ core::BackendConfig voice_prompt_backend_config(const runtime::SessionOptions &
+     core::BackendConfig config = options.backend;
+     // Voice-clone prompt codes are discrete argmax outputs; keep this stage on CPU so CUDA TF32 math
+     // cannot change the reference prompt that the main talker conditions on.
+-    config.type = core::BackendType::Cpu;
++    if (config.type == core::BackendType::Cuda) {
++        config.type = core::BackendType::Cpu;
++    }
+     return config;
+ }
+
+diff --git a/src/framework/assets/tensor_source.cpp b/src/framework/assets/tensor_source.cpp
+index 00da510c..333525c3 100644
+--- a/src/framework/assets/tensor_source.cpp
++++ b/src/framework/assets/tensor_source.cpp
+@@ -1386,14 +1386,14 @@ TensorData TensorSource::require_tensor(
+     const std::vector<int64_t> & expected_shape) const {
+     const core::TensorShape shape = shape_from_dims(expected_shape);
+     const ggml_type type = ggml_type_for_tensor_storage(resolve_tensor_storage_type(*this, name, storage_type));
+-    const auto raw = require_tensor_data(name);
++    auto raw = require_tensor_data(name);
+     validate_expected_shape(name, raw.metadata.shape, expected_shape);
+     if (raw_dtype_matches_ggml_type(raw.metadata.dtype, type)) {
+         validate_raw_tensor_byte_size(name, shape, type, raw.bytes.size());
+-        return TensorData{shape, type, raw.bytes};
++        return TensorData{shape, type, std::move(raw.bytes)};
+     }
+     const ggml_type raw_type = ggml_type_for_tensor_storage(tensor_storage_type_for_dtype(raw.metadata.dtype));
+-    const auto values = decode_tensor_data_f32(name, TensorData{shape, raw_type, raw.bytes});
++    const auto values = decode_tensor_data_f32(name, TensorData{shape, raw_type, std::move(raw.bytes)});
+     return TensorData{shape, type, encode_f32_tensor_data(name, values, shape, type)};
+ }
+
+@@ -1409,15 +1409,15 @@ TensorData TensorSource::require_tensor_as_shape(
+     }
+     const core::TensorShape source_shape = shape_from_dims(expected);
+     const ggml_type type = ggml_type_for_tensor_storage(resolve_tensor_storage_type(*this, name, storage_type));
+-    const auto raw = require_tensor_data(name);
++    auto raw = require_tensor_data(name);
+     validate_expected_shape(name, raw.metadata.shape, expected);
+     if (raw.metadata.shape == std::vector<int64_t>(tensor_shape) &&
+         raw_dtype_matches_ggml_type(raw.metadata.dtype, type)) {
+         validate_raw_tensor_byte_size(name, shape, type, raw.bytes.size());
+-        return TensorData{shape, type, raw.bytes};
++        return TensorData{shape, type, std::move(raw.bytes)};
+     }
+     const ggml_type raw_type = ggml_type_for_tensor_storage(tensor_storage_type_for_dtype(raw.metadata.dtype));
+-    const auto values = decode_tensor_data_f32(name, TensorData{source_shape, raw_type, raw.bytes});
++    const auto values = decode_tensor_data_f32(name, TensorData{source_shape, raw_type, std::move(raw.bytes)});
+     return TensorData{shape, type, encode_f32_tensor_data(name, values, shape, type)};
+ }
+
+diff --git a/src/framework/codecs/qwen3_audio_tokenizer_encoder.cpp b/src/framework/codecs/qwen3_audio_tokenizer_encoder.cpp
+index 6818d6ee..86159c80 100644
+--- a/src/framework/codecs/qwen3_audio_tokenizer_encoder.cpp
++++ b/src/framework/codecs/qwen3_audio_tokenizer_encoder.cpp
+@@ -103,8 +103,8 @@ struct Qwen3SpeechTokenizerEncoderWeights {
+     ConvWeights downsample;
+     ConvWeights semantic_projection;
+     ConvWeights acoustic_projection;
+-    std::vector<CodebookWeights> semantic_codebooks;
+-    std::vector<CodebookWeights> acoustic_codebooks;
++    // semantic codebook, then the acoustic ones in use: F32 [active_quantizers, codebook_size, codebook_dim]
++    core::TensorValue codebooks;
+ };
+
+ namespace {
+@@ -216,74 +216,6 @@ std::vector<float> codebook_embedding(const CodebookWeights & weights, const Qwe
+     return embedding;
+ }
+
+-int32_t nearest_code(const std::vector<float> & residual, const std::vector<float> & embedding,
+-                     const Qwen3AudioTokenizerEncoderConfig & config) {
+-    int32_t best = 0;
+-    float best_distance = std::numeric_limits<float>::infinity();
+-    for (int64_t code = 0; code < config.codebook_size; ++code) {
+-        float distance = 0.0F;
+-        for (int64_t dim = 0; dim < config.codebook_dim; ++dim) {
+-            const float diff =
+-                residual[static_cast<size_t>(dim)] - embedding[static_cast<size_t>(code * config.codebook_dim + dim)];
+-            distance += diff * diff;
+-        }
+-        if (distance < best_distance) {
+-            best_distance = distance;
+-            best = static_cast<int32_t>(code);
+-        }
+-    }
+-    return best;
+-}
+-
+-std::vector<int32_t> quantize_projected(
+-    const std::vector<float> & semantic,
+-    const std::vector<float> & acoustic,
+-    int64_t frames,
+-    const Qwen3SpeechTokenizerEncoderWeights & weights) {
+-    const auto & config = weights.config;
+-    std::vector<std::vector<float>> semantic_embeddings;
+-    std::vector<std::vector<float>> acoustic_embeddings;
+-    semantic_embeddings.reserve(weights.semantic_codebooks.size());
+-    acoustic_embeddings.reserve(weights.acoustic_codebooks.size());
+-    for (const auto & codebook : weights.semantic_codebooks) {
+-        semantic_embeddings.push_back(codebook_embedding(codebook, config));
+-    }
+-    for (const auto & codebook : weights.acoustic_codebooks) {
+-        acoustic_embeddings.push_back(codebook_embedding(codebook, config));
+-    }
+-
+-    if (semantic_embeddings.empty() || static_cast<int64_t>(acoustic_embeddings.size()) < config.active_quantizers - 1) {
+-        throw std::runtime_error("Qwen3 speech tokenizer has insufficient quantizer codebooks");
+-    }
+-    if (static_cast<int64_t>(semantic.size()) != config.codebook_dim * frames ||
+-        static_cast<int64_t>(acoustic.size()) != config.codebook_dim * frames) {
+-        throw std::runtime_error("Qwen3 speech tokenizer projected tensor size mismatch");
+-    }
+-
+-    std::vector<int32_t> codes(static_cast<size_t>(frames * config.active_quantizers), 0);
+-    std::vector<float> residual(static_cast<size_t>(config.codebook_dim), 0.0F);
+-    for (int64_t frame = 0; frame < frames; ++frame) {
+-        for (int64_t dim = 0; dim < config.codebook_dim; ++dim) {
+-            residual[static_cast<size_t>(dim)] = semantic[static_cast<size_t>(dim * frames + frame)];
+-        }
+-        const int32_t semantic_code = nearest_code(residual, semantic_embeddings[0], config);
+-        codes[static_cast<size_t>(frame * config.active_quantizers)] = semantic_code;
+-
+-        for (int64_t dim = 0; dim < config.codebook_dim; ++dim) {
+-            residual[static_cast<size_t>(dim)] = acoustic[static_cast<size_t>(dim * frames + frame)];
+-        }
+-        for (int64_t group = 1; group < config.active_quantizers; ++group) {
+-            const auto & embedding = acoustic_embeddings[static_cast<size_t>(group - 1)];
+-            const int32_t code = nearest_code(residual, embedding, config);
+-            codes[static_cast<size_t>(frame * config.active_quantizers + group)] = code;
+-            for (int64_t dim = 0; dim < config.codebook_dim; ++dim) {
+-                residual[static_cast<size_t>(dim)] -= embedding[static_cast<size_t>(code * config.codebook_dim + dim)];
+-            }
+-        }
+-    }
+-    return codes;
+-}
+-
+ std::shared_ptr<const Qwen3SpeechTokenizerEncoderWeights> load_weights(
+     const assets::TensorSource & source,
+     ggml_backend_t backend,
+@@ -350,23 +282,21 @@ std::shared_ptr<const Qwen3SpeechTokenizerEncoderWeights> load_weights(
+     weights->acoustic_projection = conv("encoder.quantizer.acoustic_residual_vector_quantizer.input_proj",
+                                         config.codebook_dim, hidden, 1, 1, false);
+
+-    CodebookWeights semantic;
+-    semantic.cluster_usage = source.require_f32(
+-        "encoder.quantizer.semantic_residual_vector_quantizer.layers.0.codebook.cluster_usage",
+-        {config.codebook_size});
+-    semantic.embedding_sum = source.require_f32(
+-        "encoder.quantizer.semantic_residual_vector_quantizer.layers.0.codebook.embed_sum",
+-        {config.codebook_size, config.codebook_dim});
+-    weights->semantic_codebooks.push_back(std::move(semantic));
+-
+-    for (int64_t layer = 0; layer < config.active_quantizers - 1; ++layer) {
+-        const std::string prefix =
+-            "encoder.quantizer.acoustic_residual_vector_quantizer.layers." + std::to_string(layer) + ".codebook.";
+-        CodebookWeights acoustic;
+-        acoustic.cluster_usage = source.require_f32(prefix + "cluster_usage", {config.codebook_size});
+-        acoustic.embedding_sum = source.require_f32(prefix + "embed_sum", {config.codebook_size, config.codebook_dim});
+-        weights->acoustic_codebooks.push_back(std::move(acoustic));
++    std::vector<float> codebooks;
++    codebooks.reserve(static_cast<size_t>(config.active_quantizers * config.codebook_size * config.codebook_dim));
++    for (int64_t q = 0; q < config.active_quantizers; ++q) {
++        const std::string prefix = q == 0
++            ? std::string("encoder.quantizer.semantic_residual_vector_quantizer.layers.0.codebook.")
++            : "encoder.quantizer.acoustic_residual_vector_quantizer.layers." + std::to_string(q - 1) + ".codebook.";
++        CodebookWeights codebook;
++        codebook.cluster_usage = source.require_f32(prefix + "cluster_usage", {config.codebook_size});
++        codebook.embedding_sum = source.require_f32(prefix + "embed_sum", {config.codebook_size, config.codebook_dim});
++        const auto embedding = codebook_embedding(codebook, config);
++        codebooks.insert(codebooks.end(), embedding.begin(), embedding.end());
+     }
++    weights->codebooks = weights->store->make_f32(
++        core::TensorShape::from_dims({config.active_quantizers, config.codebook_size, config.codebook_dim}),
++        std::move(codebooks));
+
+     weights->store->upload();
+     return weights;
+@@ -435,12 +365,28 @@ public:
+         auto semantic = speech_conv(build_ctx, x, weights_->semantic_projection);
+         auto acoustic = speech_conv(build_ctx, x, weights_->acoustic_projection);
+         frames_ = semantic.shape.dims[2];
+-        semantic_output_ = semantic.tensor;
+-        acoustic_output_ = acoustic.tensor;
+-        ggml_set_output(semantic_output_);
+-        ggml_set_output(acoustic_output_);
+-        ggml_build_forward_expand(plan_.graph(), semantic_output_);
+-        ggml_build_forward_expand(plan_.graph(), acoustic_output_);
++        // Residual VQ: the nearest code minimises ||E||^2 - 2 r.E, so each quantizer's search is one matmul
++        const auto & config = weights_->config;
++        ggml_context * g = build_ctx.ggml;
++        ggml_tensor * table = weights_->codebooks.tensor;
++        ggml_tensor * residual = nullptr;
++        for (int64_t q = 0; q < config.active_quantizers; ++q) {
++            if (q < 2) {
++                ggml_tensor * projected = ggml_reshape_2d(g, q == 0 ? semantic.tensor : acoustic.tensor, frames_, config.codebook_dim);
++                residual = ggml_cont(g, ggml_transpose(g, projected));
++            }
++            ggml_tensor * book = ggml_view_2d(g, table, config.codebook_dim, config.codebook_size, table->nb[1],
++                                              static_cast<size_t>(q) * table->nb[2]);
++            ggml_tensor * norms = ggml_cont(g, ggml_transpose(g, ggml_sum_rows(g, ggml_sqr(g, book))));
++            ggml_tensor * distance = ggml_add(g, ggml_scale(g, ggml_mul_mat(g, book, residual), -2.0F), norms);
++            ggml_tensor * code = ggml_argmax(g, ggml_scale(g, distance, -1.0F));
++            ggml_set_output(code);
++            ggml_build_forward_expand(plan_.graph(), code);
++            code_outputs_.push_back(code);
++            if (q > 0 && q + 1 < config.active_quantizers) {
++                residual = ggml_sub(g, residual, ggml_get_rows(g, book, code));
++            }
++        }
+         constants.finish_graph();
+         constants.ensure_uploaded();
+
+@@ -461,7 +407,7 @@ public:
+             compute_threads_ == std::max(1, threads);
+     }
+
+-    std::pair<std::vector<float>, std::vector<float>> run(const std::vector<float> & waveform) {
++    std::vector<int32_t> run(const std::vector<float> & waveform) {
+         if (static_cast<int64_t>(waveform.size()) > sample_capacity_) {
+             throw std::runtime_error("Qwen3 speech tokenizer waveform exceeds graph capacity");
+         }
+@@ -470,11 +416,16 @@ public:
+         ggml_backend_tensor_set(input_, padded.data(), 0, padded.size() * sizeof(float));
+         plan_.compute();
+         ggml_backend_synchronize(plan_.execution().backend());
+-        std::vector<float> semantic(static_cast<size_t>(weights_->config.codebook_dim * frames_), 0.0F);
+-        std::vector<float> acoustic(static_cast<size_t>(weights_->config.codebook_dim * frames_), 0.0F);
+-        ggml_backend_tensor_get(semantic_output_, semantic.data(), 0, semantic.size() * sizeof(float));
+-        ggml_backend_tensor_get(acoustic_output_, acoustic.data(), 0, acoustic.size() * sizeof(float));
+-        return {std::move(semantic), std::move(acoustic)};
++        const int64_t groups = weights_->config.active_quantizers;
++        std::vector<int32_t> codes(static_cast<size_t>(frames_ * groups), 0);
++        std::vector<int32_t> group(static_cast<size_t>(frames_), 0);
++        for (int64_t q = 0; q < groups; ++q) {
++            ggml_backend_tensor_get(code_outputs_[static_cast<size_t>(q)], group.data(), 0, group.size() * sizeof(int32_t));
++            for (int64_t frame = 0; frame < frames_; ++frame) {
++                codes[static_cast<size_t>(frame * groups + q)] = group[static_cast<size_t>(frame)];
++            }
++        }
++        return codes;
+     }
+
+     int64_t frames() const noexcept {
+@@ -489,8 +440,7 @@ private:
+     ggml_tensor * input_ = nullptr;
+     ggml_tensor * positions_ = nullptr;
+     ggml_tensor * attention_mask_ = nullptr;
+-    ggml_tensor * semantic_output_ = nullptr;
+-    ggml_tensor * acoustic_output_ = nullptr;
++    std::vector<ggml_tensor *> code_outputs_;
+     core::PreparedGraph plan_;
+     int compute_threads_ = 1;
+     bool flash_attention_ = false;
+@@ -564,11 +514,10 @@ Qwen3SpeechCodes Qwen3SpeechTokenizerEncoderRuntime::encode(const runtime::Audio
+     } else {
+         debug::timing_log_scalar("qwen3_tts.speech_tokenizer_encoder.graph.build_ms", 0.0);
+     }
+-    auto projected = graph_->run(waveform);
+     Qwen3SpeechCodes out;
++    out.codes = graph_->run(waveform);
+     out.frames = graph_->frames();
+     out.code_groups = weights_->config.active_quantizers;
+-    out.codes = quantize_projected(projected.first, projected.second, out.frames, *weights_);
+     return out;
+ }
+
+diff --git a/src/models/ace_step/planner.cpp b/src/models/ace_step/planner.cpp
+index 1e1c9755..b6598a1e 100644
+--- a/src/models/ace_step/planner.cpp
++++ b/src/models/ace_step/planner.cpp
+@@ -318,6 +318,13 @@ core::TensorValue planner_cache_view(
+         cache.type);
+ }
+
++// prompt activations leave the FP16 range in the MLP, where batched Metal matmuls would stage them in FP16
++modules::LinearModule batched_linear(const core::ModuleBuildContext & ctx, int64_t in_features, int64_t out_features) {
++    modules::LinearConfig config{in_features, out_features, false};
++    config.metal_f32_activation_lowering = ctx.backend_type == core::BackendType::Metal;
++    return modules::LinearModule(config);
++}
++
+ modules::DecoderLayerOutputs planner_decoder_layer_batched(
+     core::ModuleBuildContext & ctx,
+     const core::TensorValue & input,
+@@ -335,17 +342,17 @@ modules::DecoderLayerOutputs planner_decoder_layer_batched(
+     if (weights.self_attention.qkv_weight.has_value()) {
+         const int64_t q_size = config.num_attention_heads * dim;
+         const int64_t kv_size = config.num_key_value_heads * dim;
+-        auto qkv = modules::LinearModule({config.hidden_size, q_size + 2 * kv_size, false})
++        auto qkv = batched_linear(ctx, config.hidden_size, q_size + 2 * kv_size)
+                        .build(ctx, x_norm, {*weights.self_attention.qkv_weight, std::nullopt});
+         q = ensure_planner_contiguous(ctx, modules::SliceModule({2, 0, q_size}).build(ctx, qkv));
+         k = ensure_planner_contiguous(ctx, modules::SliceModule({2, q_size, kv_size}).build(ctx, qkv));
+         v = ensure_planner_contiguous(ctx, modules::SliceModule({2, q_size + kv_size, kv_size}).build(ctx, qkv));
+     } else {
+-        q = modules::LinearModule({config.hidden_size, config.num_attention_heads * dim, false})
++        q = batched_linear(ctx, config.hidden_size, config.num_attention_heads * dim)
+                 .build(ctx, x_norm, {weights.self_attention.q_weight, std::nullopt});
+-        k = modules::LinearModule({config.hidden_size, config.num_key_value_heads * dim, false})
++        k = batched_linear(ctx, config.hidden_size, config.num_key_value_heads * dim)
+                 .build(ctx, x_norm, {weights.self_attention.k_weight, std::nullopt});
+-        v = modules::LinearModule({config.hidden_size, config.num_key_value_heads * dim, false})
++        v = batched_linear(ctx, config.hidden_size, config.num_key_value_heads * dim)
+                 .build(ctx, x_norm, {weights.self_attention.v_weight, std::nullopt});
+     }
+     q = cast_planner_activation(ctx, q, activation_type);
+@@ -381,7 +388,7 @@ modules::DecoderLayerOutputs planner_decoder_layer_batched(
+         core::TensorShape::from_dims({input.shape.dims[0], input.shape.dims[1], config.num_attention_heads * dim}));
+     context = cast_planner_activation(ctx, context, activation_type);
+
+-    auto attn_out = modules::LinearModule({config.num_attention_heads * dim, config.hidden_size, false})
++    auto attn_out = batched_linear(ctx, config.num_attention_heads * dim, config.hidden_size)
+                         .build(ctx, context, {weights.self_attention.out_weight, std::nullopt});
+     attn_out = cast_planner_activation(ctx, attn_out, activation_type);
+     auto x = modules::AddModule{}.build(ctx, input, attn_out);
+@@ -391,22 +398,22 @@ modules::DecoderLayerOutputs planner_decoder_layer_batched(
+                      .build(ctx, x, weights.post_norm);
+     core::TensorValue gated;
+     if (weights.mlp.gate_up_proj.has_value()) {
+-        auto gate_up = modules::LinearModule({config.hidden_size, 2 * config.intermediate_size, false})
++        auto gate_up = batched_linear(ctx, config.hidden_size, 2 * config.intermediate_size)
+                            .build(ctx, ff_in, *weights.mlp.gate_up_proj);
+         gated = core::wrap_tensor(ggml_swiglu(ctx.ggml, gate_up.tensor),
+             core::TensorShape::from_dims({input.shape.dims[0], input.shape.dims[1], config.intermediate_size}), gate_up.type);
+     } else {
+-        auto gate = modules::LinearModule({config.hidden_size, config.intermediate_size, false})
++        auto gate = batched_linear(ctx, config.hidden_size, config.intermediate_size)
+                         .build(ctx, ff_in, {weights.mlp.gate_proj.weight, std::nullopt});
+         gate = modules::SiluModule{}.build(ctx, gate);
+         gate = cast_planner_activation(ctx, gate, activation_type);
+-        auto up = modules::LinearModule({config.hidden_size, config.intermediate_size, false})
++        auto up = batched_linear(ctx, config.hidden_size, config.intermediate_size)
+                       .build(ctx, ff_in, {weights.mlp.up_proj.weight, std::nullopt});
+         up = cast_planner_activation(ctx, up, activation_type);
+         gated = modules::MulModule{}.build(ctx, gate, up);
+     }
+     gated = cast_planner_activation(ctx, gated, activation_type);
+-    auto ff = modules::LinearModule({config.intermediate_size, config.hidden_size, false})
++    auto ff = batched_linear(ctx, config.intermediate_size, config.hidden_size)
+                   .build(ctx, gated, {weights.mlp.down_proj.weight, std::nullopt});
+     ff = cast_planner_activation(ctx, ff, activation_type);
+     auto output = modules::AddModule{}.build(ctx, x, ff);
+@@ -3053,9 +3060,7 @@ AceStepPlan AceStepQwen3PlannerRuntime::generate(const AceStepRequest & request,
+                 required_cache_steps,
+                 decode_graph_arena_bytes_, head_offset);
+         }
+-        const bool use_metal_prompt_step_prefill = prefill_runtime->backend_type() == core::BackendType::Metal;
+-        if (!use_metal_prompt_step_prefill &&
+-            (!prefill_graph || !prefill_graph->can_run(*prefill_runtime, static_cast<int64_t>(prompt_ids.size())))) {
++        if (!prefill_graph || !prefill_graph->can_run(*prefill_runtime, static_cast<int64_t>(prompt_ids.size()))) {
+             prefill_graph = std::make_unique<Qwen3PlannerPrefillGraph>(
+                 prefill_runtime,
+                 static_cast<int64_t>(prompt_ids.size()),
+@@ -3071,12 +3076,7 @@ AceStepPlan AceStepQwen3PlannerRuntime::generate(const AceStepRequest & request,
+             std::string(timing_prefix) + ".prefill_cache_steps",
+             required_cache_steps);
+         const auto prefill_run_start = Clock::now();
+-        PrefillOutput out;
+-        if (use_metal_prompt_step_prefill) {
+-            out = run_decode_graph_prompt_prefill(*decode_graph, prepared.tokenized_prompt);
+-        } else {
+-            out = prefill_graph->run(prompt_ids, attention_mask);
+-        }
++        PrefillOutput out = prefill_graph->run(prompt_ids, attention_mask);
+         engine::debug::timing_log_scalar(
+             std::string(timing_prefix) + ".prefill_run_ms",
+             engine::debug::elapsed_ms(prefill_run_start, Clock::now()));
+@@ -3205,13 +3205,9 @@ AceStepPlan AceStepQwen3PlannerRuntime::generate(const AceStepRequest & request,
+             const int64_t prompt_steps = static_cast<int64_t>(conditional_prompt.tokenized_prompt.input_ids.size());
+             auto cfg_prefill_runtime =
+                 planner_prefill_weights_runtime_ != nullptr ? planner_prefill_weights_runtime_ : weights_runtime_;
+-            const bool use_metal_prompt_step_cfg_prefill =
+-                cfg_prefill_runtime->backend_type() == core::BackendType::Metal;
+             const int64_t cfg_required_cache_steps = prompt_steps + max_new_tokens;
+             const auto cfg_graph_prepare_start = Clock::now();
+-            if (!use_metal_prompt_step_cfg_prefill &&
+-                (!cfg_prefill_graph_ ||
+-                 !cfg_prefill_graph_->can_run(*cfg_prefill_runtime, prompt_steps))) {
++            if (!cfg_prefill_graph_ || !cfg_prefill_graph_->can_run(*cfg_prefill_runtime, prompt_steps)) {
+                 cfg_prefill_graph_ = std::make_unique<Qwen3PlannerCfgPrefillGraph>(
+                     cfg_prefill_runtime,
+                     prompt_steps,
+@@ -3221,19 +3217,8 @@ AceStepPlan AceStepQwen3PlannerRuntime::generate(const AceStepRequest & request,
+                 "ace_step.planner.code.cfg_prefill.graph.prepare_ms",
+                 engine::debug::elapsed_ms(cfg_graph_prepare_start, Clock::now()));
+             const auto cfg_prefill_run_start = Clock::now();
+-            CfgPrefillOutput cfg_prefill;
+-            if (use_metal_prompt_step_cfg_prefill) {
+-                Qwen3PlannerCfgDecodeGraph prompt_graph(
+-                    weights_runtime_, cfg_required_cache_steps, decode_graph_arena_bytes_, generation_.prefix_bucketing);
+-                cfg_prefill = run_cfg_decode_graph_prompt_prefill(
+-                    prompt_graph,
+-                    conditional_prompt.tokenized_prompt,
+-                    unconditional_prompt.tokenized_prompt,
+-                    weights_runtime_->weights().layers.layers.size());
+-            } else {
+-                cfg_prefill =
+-                    cfg_prefill_graph_->run(conditional_prompt.tokenized_prompt, unconditional_prompt.tokenized_prompt);
+-            }
++            CfgPrefillOutput cfg_prefill =
++                cfg_prefill_graph_->run(conditional_prompt.tokenized_prompt, unconditional_prompt.tokenized_prompt);
+             engine::debug::timing_log_scalar(
+                 "ace_step.planner.code.cfg_prefill_run_ms",
+                 engine::debug::elapsed_ms(cfg_prefill_run_start, Clock::now()));
+diff --git a/src/models/ace_step/vae_decoder.cpp b/src/models/ace_step/vae_decoder.cpp
+index e81bd4e2..b8453cb6 100644
+--- a/src/models/ace_step/vae_decoder.cpp
++++ b/src/models/ace_step/vae_decoder.cpp
+@@ -148,18 +148,25 @@ assets::TensorStorageType compatible_conv_transpose_storage_type(
+     return assets::TensorStorageType::F32;
+ }
+
++bool always_uses_col2im_conv_transpose(core::BackendType backend_type) noexcept {
++    return backend_type == core::BackendType::Cuda || backend_type == core::BackendType::Metal;
++}
++
+ std::vector<float> conv_transpose_col_weight(
+     const std::vector<float> & weight,
+     int64_t in_channels,
+     int64_t out_channels,
+     int64_t kernel) {
+     std::vector<float> out(static_cast<size_t>(in_channels * out_channels * kernel), 0.0F);
+-    for (int64_t in = 0; in < in_channels; ++in) {
+-        for (int64_t out_channel = 0; out_channel < out_channels; ++out_channel) {
+-            for (int64_t k = 0; k < kernel; ++k) {
+-                const size_t src_index = static_cast<size_t>((in * out_channels + out_channel) * kernel + k);
+-                const size_t dst_index = static_cast<size_t>((out_channel * kernel + k) * in_channels + in);
+-                out[dst_index] = weight[src_index];
++    // [in][out_channels * kernel] -> [out_channels * kernel][in], in cache-sized tiles
++    const int64_t cols = out_channels * kernel;
++    constexpr int64_t tile = 64;
++    for (int64_t in0 = 0; in0 < in_channels; in0 += tile) {
++        for (int64_t c0 = 0; c0 < cols; c0 += tile) {
++            for (int64_t in = in0; in < std::min(in0 + tile, in_channels); ++in) {
++                for (int64_t c = c0; c < std::min(c0 + tile, cols); ++c) {
++                    out[static_cast<size_t>(c * in_channels + in)] = weight[static_cast<size_t>(in * cols + c)];
++                }
+             }
+         }
+     }
+@@ -266,7 +273,8 @@ WeightNormConvTranspose1dWeights load_weight_norm_conv_transpose1d(
+     int padding,
+     int dilation,
+     assets::TensorStorageType storage_type,
+-    bool use_bias) {
++    bool use_bias,
++    bool keep_direct_weight) {
+     const auto g = source.require_f32(prefix + ".weight_g", {in_channels, 1, 1});
+     const auto v = source.require_f32(prefix + ".weight_v", {in_channels, out_channels, kernel});
+     const auto graph_storage_type =
+@@ -277,10 +285,12 @@ WeightNormConvTranspose1dWeights load_weight_norm_conv_transpose1d(
+     out.dilation = dilation;
+     auto fused_weight = apply_weight_norm(g, v, in_channels, out_channels * kernel);
+     auto col_weight = conv_transpose_col_weight(fused_weight, in_channels, out_channels, kernel);
+-    out.conv.weight = store.make_from_f32(
+-        core::TensorShape::from_dims({in_channels, out_channels, kernel}),
+-        graph_storage_type,
+-        std::move(fused_weight));
++    if (keep_direct_weight) {
++        out.conv.weight = store.make_from_f32(
++            core::TensorShape::from_dims({in_channels, out_channels, kernel}),
++            graph_storage_type,
++            std::move(fused_weight));
++    }
+     out.col_weight = store.make_from_f32(
+         core::TensorShape::from_dims({out_channels * kernel, in_channels}),
+         graph_storage_type,
+@@ -359,7 +369,8 @@ VAEDecoderWeights load_vae_decoder_weights(
+             static_cast<int>((stride + 1) / 2),
+             1,
+             storage_type,
+-            true);
++            true,
++            !always_uses_col2im_conv_transpose(backend_type));
+         block.res1 = load_residual_unit(*weights.store, source, prefix + ".res_unit1", out_channels, storage_type);
+         block.res2 = load_residual_unit(*weights.store, source, prefix + ".res_unit2", out_channels, storage_type);
+         block.res3 = load_residual_unit(*weights.store, source, prefix + ".res_unit3", out_channels, storage_type);
+@@ -669,7 +680,7 @@ public:
+             for (size_t i = 0; i < weights_->blocks.size(); ++i) {
+                 const auto & block = weights_->blocks[i];
+                 const int64_t in_channels = hidden.shape.dims[1];
+-                const int64_t out_channels = block.conv_t.conv.weight.shape.dims[1];
++                const int64_t out_channels = block.conv_t.conv.bias->shape.dims[0];
+                 hidden = build_snake1d_exact_bct(ctx, hidden, block.snake, in_channels);
+                 hidden = use_col2im_conv_transpose_ ?
+                     build_conv_transpose1d_col2im(
+@@ -759,11 +770,14 @@ public:
+         assets_->vae_weights->release_storage();
+     }
+
++    // tile overlap is decoded twice, so Metal takes clips up to ~40 s in one pass and longer ones in wide tiles
+     static int64_t decode_direct_frame_limit(core::BackendType backend_type) noexcept {
++        if (backend_type == core::BackendType::Metal) return 1024;
+         return core::uses_host_graph_plan(backend_type) ? 256 : 512;
+     }
+
+     static int64_t decode_tiled_chunk_frames(core::BackendType backend_type) noexcept {
++        if (backend_type == core::BackendType::Metal) return 512;
+         return core::uses_host_graph_plan(backend_type) ? 256 : 128;
+     }
+
+@@ -832,7 +846,7 @@ public:
+         const int64_t kChunkOverlapFrames = decode_chunk_overlap_frames(backend_type_, latents.frames);
+         const int64_t frame_factor = audio_frames_per_latent(config);
+         const bool use_col2im_conv_transpose =
+-            backend_type_ == core::BackendType::Cuda ||
++            always_uses_col2im_conv_transpose(backend_type_) ||
+             (!core::uses_host_graph_plan(backend_type_) &&
+              latents.frames > decode_direct_frame_limit(backend_type_));
+         engine::debug::trace_log_scalar("ace_step.vae.decode.chunk_frames", kChunkFrames);
+diff --git a/src/models/omnivoice/session.cpp b/src/models/omnivoice/session.cpp
+index 466f22c1..69ac682e 100644
+--- a/src/models/omnivoice/session.cpp
++++ b/src/models/omnivoice/session.cpp
+@@ -66,7 +66,10 @@ OmniVoiceGeneratorPerfMode perf_mode_from_options(const runtime::SessionOptions
+         }
+         throw std::runtime_error("Invalid omnivoice.perf_mode: " + *value);
+     }
+-    return OmniVoiceGeneratorPerfMode::Standard;
++    // the unfused attention path is the slowest part of the generator on Metal
++    return options.backend.type == core::BackendType::Metal && !mem_saver
++        ? OmniVoiceGeneratorPerfMode::FlashAttention
++        : OmniVoiceGeneratorPerfMode::Standard;
+ }
+
+ bool packed_cfg_from_options(const runtime::SessionOptions & options) {
+diff --git a/src/models/qwen3_tts/session.cpp b/src/models/qwen3_tts/session.cpp
+index 9adce9a2..0a3ea2f3 100644
+--- a/src/models/qwen3_tts/session.cpp
++++ b/src/models/qwen3_tts/session.cpp
+@@ -145,8 +145,10 @@ core::BackendConfig voice_prompt_backend_config(const runtime::SessionOptions &
+     core::BackendConfig config = options.backend;
+     // Voice-clone prompt codes are discrete argmax outputs; keep this stage on CPU so CUDA TF32 math
+     // cannot change the reference prompt that the main talker conditions on.
+-    config.type = core::BackendType::Cpu;
+-    config.impl.clear();
++    if (config.type == core::BackendType::Cuda) {
++        config.type = core::BackendType::Cpu;
++        config.impl.clear();
++    }
+     return config;
+ }
+
+diff --git a/src/models/sortformer_diar/session.cpp b/src/models/sortformer_diar/session.cpp
+index fa160bd0..c1e3a5b2 100644
+--- a/src/models/sortformer_diar/session.cpp
++++ b/src/models/sortformer_diar/session.cpp
+@@ -45,7 +45,8 @@ std::shared_ptr<const engine::model_spec::ModelContract> require_contract(
+ }
+
+ runtime::GraphCapacityMode default_graph_capacity_mode(const core::ExecutionContext & execution_context) {
+-    return execution_context.uses_host_graph_plan()
++    // a fixed graph rejects recordings longer than session_len_sec
++    return execution_context.uses_host_graph_plan() || execution_context.backend_type() == core::BackendType::Metal
+         ? runtime::GraphCapacityMode::Tiered
+         : runtime::GraphCapacityMode::Fixed;
+ }

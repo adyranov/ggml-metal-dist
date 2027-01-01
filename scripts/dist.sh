@@ -762,6 +762,7 @@ cmd_build() {
     build_tool "$tool" "$src" "$build" "$arch" "$jobs"
     install_targets "$build" "$stage" "${install_targets_arr[@]:-}"
     prune_dev_artifacts "$stage"
+    stage_licenses "$src" "$stage"
     validate_stage_bins "$tool" "$stage"
 
     codesign_binaries "$stage"

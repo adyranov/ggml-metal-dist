@@ -25,6 +25,15 @@ FLUX.3 Klein and Qwen-Image 2.1 Turbo also edit an image: the reference (`-r`, t
 prompt rewrites the sign's text. Qwen-Image reads the reference through the Qwen3-VL vision projector
 (`--llm_vision`); FLUX.3 takes it as VAE latents.
 
+### Known limitation: Qwen-Image on 16 GB discrete GPUs
+
+stable-diffusion.cpp keeps the Qwen3-VL encoder and the diffusion weights in VRAM through the VAE decode, and the
+untiled 1024×1024 Qwen-Image decode adds a 4.6 GB compute buffer: on a 16 GB discrete GPU less than 1 GB stays free.
+A discrete GPU on an Intel Mac resets the host when VRAM is oversubscribed, so other VRAM users (the display, a
+browser) can tip this run into a reset; it was seen once in several full runs. `--max-vram` does not prevent it,
+because it lowers the planned budget but not the weights kept in VRAM. `--vae-tiling` decodes in a 0.6 GB buffer
+and cannot reset, at about 15 s more per image.
+
 ## 🍺 Homebrew
 
 ```sh

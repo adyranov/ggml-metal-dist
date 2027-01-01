@@ -13,6 +13,8 @@ Used consistently for:
 - Git tag and GitHub Release
 - Tarball names: `<tool>-<version>-<arch>-apple-darwin.tar.gz`
 
+Each tarball holds `bin/` (and `lib/` where a tool installs libraries) and, at its root, the tool's `LICENSE` and a `LICENSE-<component>` for ggml and for every vendored source found two or three levels deep in the tool's tree (tests, docs and examples excluded).
+
 ## 🔁 Pipeline
 
 ```mermaid
@@ -49,7 +51,7 @@ VERSION=v26.6.0
 # 2. Full GPU validation on your Mac
 ./scripts/dist.sh validate llama-cpp --full
 ./scripts/dist.sh validate stable-diffusion-cpp --full
-./scripts/dist.sh validate crispasr --full
+./scripts/dist.sh validate audio-cpp --full
 
 # Run the sequential full suite manually on a qualified macOS Metal host.
 
@@ -57,7 +59,7 @@ VERSION=v26.6.0
 # 3. Build artifacts locally
 ./scripts/dist.sh build llama-cpp --arch x86_64 --version "$VERSION"
 ./scripts/dist.sh build llama-cpp --arch arm64 --version "$VERSION"
-# ... repeat for stable-diffusion-cpp, crispasr, acestep-cpp
+# ... repeat for stable-diffusion-cpp, audio-cpp
 
 # 4. Create release (dry run first)
 ./scripts/dist.sh publish-release --version "$VERSION" --dry-run

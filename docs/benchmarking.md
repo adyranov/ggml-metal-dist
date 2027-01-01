@@ -56,10 +56,11 @@ Builds each model-serving tool against the fork and runs `dist.sh validate <tool
 | `llama-cpp` MTP models, also | greedy chat answer to the manifest prompt through `llama-server`, without and with MTP drafting (3 drafts, `--spec-draft-p-min 0.6`), t/s | warm: one server per setting, one unrecorded request first |
 | `llama-cpp` vision, OCR, TTS, ASR, embedding and reranking models | one validation run, without the output check | cold, model load included |
 | `stable-diffusion-cpp` | one image or video at the manifest size and steps | cold |
-| `crispasr` | transcribe `samples/jfk.wav` (with the entry's args, e.g. diarization), or speak one sentence | cold |
-| `acestep-cpp` | one song, LM plus synthesis | cold |
+| `audio-cpp` | transcribe or diarize `assets/resources/four_speaker_short.wav`, speak one sentence, or generate one song | cold |
 
 The `ggml` tool is left out: it measures single ops, not models. The per-tool JSON artifacts stay in `bench-results/report-<UTC>-<pid>/`.
+
+Start a report with the GPU idle and cool. Right after the ggml test suite, decode measured 6-10% low (Gemma-4-26B-A4B tg128 125 vs 142 t/s). Right after the stable-diffusion-cpp models, the large audio-cpp models ran up to 3x slower (ACE-Step 28.6 vs 10.2 s). In either case, rerun the affected tools with `--tools`.
 
 ## 🔍 Reading the verdict
 
@@ -107,8 +108,7 @@ Tool adapters also run standalone, against binaries you built earlier:
 | --- | --- | --- |
 | `ggml` | Operation wall time | Native `test-backend-ops` microseconds per run |
 | `llama-cpp` | Prompt and generation throughput | Native repeated `llama-bench` throughput |
-| `stable-diffusion-cpp`, `acestep-cpp` | Per-image or pipeline time | Explicit unsupported result unless state is retained |
-| `crispasr` | End-to-end wall time | Verbose stage timing and realtime ratio |
+| `stable-diffusion-cpp`, `audio-cpp` | Per-image or per-run time | Explicit unsupported result unless state is retained |
 
 Performance runs are not part of pull-request or release CI. Use the same physical host, and record the fork SHA, model files, GPU, and macOS version with every result.
 
@@ -116,4 +116,4 @@ Performance runs are not part of pull-request or release CI. Use the same physic
 
 - [`ggml-metal-patch.md`](ggml-metal-patch.md): Metal-specific tuning controls.
 - [`llama-cpp.md`](llama-cpp.md), [`stable-diffusion-cpp.md`](stable-diffusion-cpp.md): native benchmark workloads.
-- [`crispasr.md`](crispasr.md), [`acestep-cpp.md`](acestep-cpp.md): application workloads and validation inputs.
+- [`audio-cpp.md`](audio-cpp.md): application workloads and validation inputs.
