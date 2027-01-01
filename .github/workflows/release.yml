@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   plan:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Setup mise
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
       - id: plan
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -57,7 +57,7 @@ jobs:
       matrix: ${{ needs.plan.outputs.prefetch_matrix }}
   ggml_head:
     needs: plan
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
       ggml_head: ${{ steps.ggml.outputs.ggml_head }}
@@ -67,7 +67,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Setup mise
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
       - id: ggml
         env:
           BASE_REF: ${{ needs.plan.outputs.affected_base_ref }}
@@ -113,7 +113,7 @@ jobs:
           enable_ccache: "true"
           cache_prefix: ""
       - name: Setup mise
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
       - name: Build and package
         run: |
           set -euo pipefail
@@ -200,7 +200,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
   release:
     needs: [plan, build-release]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write
