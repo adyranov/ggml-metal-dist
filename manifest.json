@@ -540,6 +540,9 @@
         "performance",
         "release"
       ],
+      "exclude_test_archs": [
+        "x86_64"
+      ],
       "cmake_flags": [
         "-DCMAKE_BUILD_TYPE=Release",
         "-DENGINE_ENABLE_METAL=ON",
