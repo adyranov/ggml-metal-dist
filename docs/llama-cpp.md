@@ -47,6 +47,19 @@ llama-server -m Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf -ngl 999 -fa o
 
 Running the MTP head costs about 12% on prose whatever `--spec-draft-p-min` is (0.6, 0.8 and 0.9 measure the same), so serve prose without speculation. More than 3 drafts gains nothing on code and loses on prose. N-gram drafting remembers earlier answers of the same server, so a repeated request drafts from its own previous output: benchmark it with a fresh server.
 
+Models without an MTP head can still draft from the context alone. `--spec-type ngram-mod` speeds up output that copies the prompt, such as an edited file, and costs nothing where it finds no match (same setup, t/s, write a function / explain in prose / rename a function in a 6 KB file):
+
+| Model | none | `ngram-mod` |
+|---|---|---|
+| Gemma-4-26B-A4B | 126 / 132 / 128 | 132 / 132 / **263** |
+| MiniCPM5-15B-A2.5B | 175 / 177 / 170 | 176 / 178 / **314** |
+| Inkling-2-Mini | 80 / 79 / 76 | 79 / 79 / **100** |
+| Muse-Glimmer-1.5-30B | 36 / 36 / 35 | 36 / 36 / **79** |
+
+The renamed files match with and without drafting (greedy decoding). Glimmer reasons even with `--reasoning off`; most of its rename is reasoning that copies the file.
+
+A separate draft model does not pay on this GPU: verifying 2-4 drafted tokens costs 1.6-2.8x a single token of a dense model, and a DFlash drafter on Glimmer measured 28.4 against 35.8 t/s.
+
 ## 🎛️ Long prompts and long contexts
 
 Measured with `llama-bench` on an Intel Mac with a discrete AMD GPU (16 GB):
