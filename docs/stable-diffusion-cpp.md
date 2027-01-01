@@ -25,6 +25,30 @@ FLUX.3 Klein and Qwen-Image 2.1 Turbo also edit an image: the reference (`-r`, t
 prompt rewrites the sign's text. Qwen-Image reads the reference through the Qwen3-VL vision projector
 (`--llm_vision`); FLUX.3 takes it as VAE latents.
 
+## ⚡ Step caching
+
+`--cache-mode taylorseer --cache-option warmup=6` predicts some denoising steps instead of running the model, once the first six have run. FLUX.3 Klein at 1024×1024, 16 steps, on an Intel Mac with a discrete AMD GPU (sampling time; SSIM of the image against the uncached one):
+
+| `--cache-mode` | Steps skipped | Sampling | SSIM |
+|---|---|---|---|
+| none | 0 | 53-56 s | 1 |
+| `taylorseer` | 3 | 42-45 s | 0.984 |
+| `taylorseer`, `warmup=6` | 4 | 40 s | 0.963 |
+| `taylorseer`, `warmup=4` | 5 | 37 s | 0.942 |
+| `spectrum`, `warmup=8` | 4 | 41 s | 0.949 |
+| `easycache` | 5 | 40 s | 0.892 |
+| `cache-dit`, `dbcache` | 1 | 51 s | 0.99 |
+
+The taylorseer threshold (0.08 to 0.16) changes nothing, as the warm-up sets how many steps can be skipped. The same setting on the other models (taylorseer, SSIM against the uncached image):
+
+| Model | Steps | Setting | Sampling | SSIM |
+|---|---|---|---|---|
+| FLUX.3 Klein, editing an image | 16 | `warmup=6` | 138 → 88 s | 0.998, the same edit |
+| Qwen-Image 2.1 Turbo | 8 | `warmup=4` | 46 → 40 s | 0.971 |
+| Z-Image-Turbo | 8 | `warmup=4` | 44 → 38 s | 0.954 |
+
+`warmup=3` on the 8-step models drops below SSIM 0.95 (0.940 and 0.908). FastWan runs 3 steps and was not measured.
+
 ### Known limitation: Qwen-Image on 16 GB discrete GPUs
 
 stable-diffusion.cpp keeps the Qwen3-VL encoder and the diffusion weights in VRAM through the VAE decode, and the

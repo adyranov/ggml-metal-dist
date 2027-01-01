@@ -1,0 +1,4 @@
+# shortcut: actionlint v1.7.12 does not list the hosted ubuntu-26.04 runner; drop this once a release does
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
