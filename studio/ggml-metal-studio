@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""One browser UI for the ggml-metal-dist tools, served by llama-swap.
+
+The models are the validated ones in manifest.json. A model is offered once its files are in
+the Hugging Face cache; `pull` downloads them. llama-swap starts the server a request names and
+stops the one running before, so one model at a time holds the GPU.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+PORT = "${PORT}"  # llama-swap fills in a free port per model
+NEGATIVE = "blurry, low quality, deformed, watermark"
+LLAMA_MODES = ("", "vision", "ocr", "mtp", "asr")
+HOST = "127.0.0.1"
+
+
+def manifest_path() -> Path:
+    if os.environ.get("GGML_METAL_STUDIO_MANIFEST"):
+        return Path(os.environ["GGML_METAL_STUDIO_MANIFEST"])
+    here = Path(__file__).resolve().parent
+    for p in (
+        here.parent / "share" / "ggml-metal-studio" / "manifest.json",
+        here.parent / "manifest.json",
+    ):
+        if p.is_file():
+            return p
+    sys.exit("ggml-metal-studio: manifest.json not found; set GGML_METAL_STUDIO_MANIFEST")
+
+
+def hf_cache() -> Path:
+    for var in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"):
+        if os.environ.get(var):
+            return Path(os.environ[var])
+    if os.environ.get("HF_HOME"):
+        return Path(os.environ["HF_HOME"]) / "hub"
+    return Path.home() / ".cache" / "huggingface" / "hub"
+
+
+def xdg(var: str, default: str) -> Path:
+    return Path(os.environ.get(var) or Path.home() / default) / "ggml-metal-studio"
+
+
+def cached(repo: str, pattern: str) -> Path | None:
+    root = hf_cache() / ("models--" + repo.replace("/", "--"))
+    snapshots, ref = root / "snapshots", root / "refs" / "main"
+    if not snapshots.is_dir():
+        return None
+    # older revisions stay in the cache; the one refs/main names is current
+    main = ref.read_text().strip() if ref.is_file() else ""
+    for snap in sorted(snapshots.iterdir(), key=lambda s: (s.name != main, s.name)):
+        for hit in sorted(snap.glob(pattern)):
+            if hit.is_file():
+                return hit
+    return None
+
+
+def quant(tier: str, tpl: str) -> str:
+    # the quants the stable-diffusion-cpp validation runs by default
+    llm = "Q4_0" if tier == "smoke" else "Q8_0"
+    return tpl.replace("{quant}", "Q8_0").replace("{llm_quant}", llm)
+
+
+def entries(manifest: dict) -> list[dict]:
+    """Every model the UI can serve: id, tool, its (repo, file) pairs and how to start it."""
+    out, seen = [], set()
+    for tool, spec in manifest["tools"].items():
+        for tier in ("smoke", "full"):
+            for m in (spec.get("models") or {}).get(tier, []):
+                if m["name"] in seen or m.get("studio") is False:
+                    continue
+                e = {"tool": tool, "tier": tier, "m": m, "id": m["name"]}
+                if tool == "llama-cpp" and m.get("mode", "") in LLAMA_MODES:
+                    e["files"] = [(m["repo"], m["file"])]
+                    e["files"] += [(m["repo"], m[k]) for k in ("mmproj_file", "shard") if m.get(k)]
+                elif tool == "stable-diffusion-cpp" and "{src}" not in m.get("args", ""):
+                    e["files"] = [(m["repo"], quant(tier, m["file_tpl"]))]
+                    e["files"] += [
+                        (x["repo"], quant(tier, x["file"])) for x in m.get("encoders", [])
+                    ]
+                elif tool == "audio-cpp":
+                    e["files"] = [(m["repo"], m["file"])]
+                else:
+                    continue
+                seen.add(m["name"])
+                out.append(e)
+    return out
+
+
+def link_shard(first: Path, shard: Path) -> Path:
+    # llama.cpp loads a split from sibling files, so the shard is linked in as the second split
+    base = first.name.removesuffix("-00001-of-00002.gguf")
+    d = xdg("XDG_DATA_HOME", ".local/share") / "shards" / base
+    d.mkdir(parents=True, exist_ok=True)
+    for i, src in ((1, first), (2, shard)):
+        link = d / f"{base}-0000{i}-of-00002.gguf"
+        if link.is_symlink() and os.readlink(link) == str(src):
+            continue
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(src)
+    return d / f"{base}-00001-of-00002.gguf"
+
+
+def big_ram() -> bool:
+    try:
+        return int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True)) >= 32 << 30
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return False
+
+
+def llama_model(binary: str, m: dict, paths: list[Path]) -> dict:
+    mode = m.get("mode", "")
+    main = paths[0]
+    if m.get("shard"):
+        main = link_shard(main, paths[-1])
+    # no -c: llama-server's --fit picks the largest context that fits next to the weights
+    cmd = [binary, "--host", HOST, "--port", PORT, "-m", str(main), "-ngl", "999", "-fa", "on"]
+    if m.get("mmproj_file"):
+        cmd += ["--mmproj", str(paths[1])]
+    if mode == "mtp":
+        cmd += ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "--spec-draft-p-min", "0.6"]
+    cmd += shlex.split(m.get("samplers", "")) + shlex.split(m.get("args", ""))
+    model: dict = {"cmd": cmd}
+    if mode == "asr":
+        model["capabilities"] = {"in": ["audio"], "out": ["text"]}
+    return model
+
+
+def sd_model(binary: str, m: dict, paths: list[Path], ram: bool) -> dict:
+    encoders = m.get("encoders", [])
+    args = shlex.split(m.get("args", ""))
+    video = "vid_gen" in args
+    if video:  # sd-server picks images or video by endpoint, not by -M
+        i = args.index("-M")
+        del args[i : i + 2]
+    cmd = [binary, "--listen-ip", HOST, "--listen-port", PORT]
+    cmd += ["--diffusion-model" if encoders else "--model", str(paths[0])]
+    for x, p in zip(encoders, paths[1:]):
+        cmd += ["--" + x["flag"], str(p)]
+    cmd += ["-W", str(m["width"]), "-H", str(m["height"]), "--steps", str(m["steps"])]
+    cmd += ["--cfg-scale", str(m["cfg"])] + (["-n", NEGATIVE] if m.get("neg") else [])
+    cmd += args + ["--offload-to-cpu", "--attn-type", "flash"]
+    # the 3-D VAEs decode whole frames on the GPU only with enough RAM for their compute buffer
+    if m["family"] in ("wan", "qwen-image") and not ram:
+        cmd += ["--vae-tiling"]
+    else:
+        cmd += ["--conv-direct", "auto,vae=on"]
+    model: dict = {"cmd": cmd, "checkEndpoint": "/sdcpp/v1/capabilities"}
+    model["capabilities"] = {"in": ["text"], "out": ["video" if video else "image"]}
+    return model
+
+
+def audio_model(binary: str, m: dict, paths: list[Path]) -> dict:
+    cmd = [binary, "--ui", "--backend", "metal", "--host", HOST, "--port", PORT]
+    cmd += ["--model", str(paths[0]), "--family", m["family"], "--model-id", m["name"]]
+    cmd += ["--task", m["task"]]
+    args = shlex.split(m.get("args", ""))
+    if "--voice-id" in args:
+        cmd += args[args.index("--voice-id") : args.index("--voice-id") + 2]
+    model: dict = {"cmd": cmd}
+    caps = {"asr": (["audio"], ["text"]), "tts": (["text"], ["audio"])}.get(m["task"])
+    if caps:
+        model["capabilities"] = {"in": caps[0], "out": caps[1]}
+    return model
+
+
+def binaries() -> dict[str, str | None]:
+    names = {"llama-cpp": "llama-server", "stable-diffusion-cpp": "sd-server"}
+    names["audio-cpp"] = "audiocpp_server"
+    return {tool: shutil.which(b) for tool, b in names.items()}
+
+
+def build_config(manifest: dict, audio_root: Path) -> tuple[dict, list[str]]:
+    """The llama-swap config for the cached models, and notes on what was left out."""
+    bins, ram = binaries(), big_ram()
+    models: dict = {}
+    notes = [f"{t}: no server binary on PATH" for t, b in bins.items() if not b]
+    for e in entries(manifest):
+        binary = bins[e["tool"]]
+        if not binary:
+            continue
+        paths = [cached(r, f) for r, f in e["files"]]
+        if None in paths:
+            continue
+        m = e["m"]
+        if e["tool"] == "llama-cpp":
+            model = llama_model(binary, m, paths)
+        elif e["tool"] == "stable-diffusion-cpp":
+            model = sd_model(binary, m, paths, ram)
+        else:
+            model = audio_model(binary, m, paths)
+        model["name"] = f"{m['name']} ({e['tool']})"
+        models[e["id"]] = model
+    if bins["audio-cpp"]:
+        cmd = [bins["audio-cpp"], "--ui", "--ui-management", "--backend", "metal"]
+        cmd += ["--host", HOST, "--port", PORT, "--models-root", str(audio_root)]
+        cmd += ["--max-loaded-models", "1"]
+        # the reserved id llama-swap serves at /audiocpp/
+        models["audiocpp_auto"] = {"cmd": cmd, "name": "audio.cpp: all models, with downloads"}
+    for model in models.values():
+        model["cmd"] = shlex.join(model["cmd"]).replace(shlex.quote(PORT), PORT)
+    config = {"healthCheckTimeout": 600, "sendLoadingState": True, "models": models}
+    return config, notes
+
+
+def cmd_list(manifest: dict, _args: argparse.Namespace) -> int:
+    bins = binaries()
+    for e in entries(manifest):
+        ready = bins[e["tool"]] and all(cached(r, f) for r, f in e["files"])
+        kind = e["m"].get("mode") or e["m"].get("task") or e["m"].get("family") or "chat"
+        print(f"{'ready  ' if ready else 'missing'}  {e['id']:<34} {e['tool']:<21} {kind}")
+    return 0
+
+
+def hf_cli() -> list[str]:
+    for name in ("hf", "huggingface-cli"):
+        if shutil.which(name):
+            return [name]
+    if shutil.which("uvx"):
+        return ["uvx", "--from", "huggingface-hub", "hf"]
+    sys.exit("ggml-metal-studio: install the Hugging Face CLI (hf) or uv to download models")
+
+
+def cmd_pull(manifest: dict, args: argparse.Namespace) -> int:
+    known = {e["id"]: e for e in entries(manifest)}
+    unknown = [i for i in args.ids if i not in known]
+    if unknown:
+        sys.exit(
+            f"ggml-metal-studio: unknown model {', '.join(unknown)}; see `ggml-metal-studio list`"
+        )
+    cli: list[str] = []
+    try:
+        for i in args.ids:
+            for repo, f in known[i]["files"]:
+                if cached(repo, f):
+                    continue
+                cli = cli or hf_cli()
+                what = ["--include", f] if any(c in f for c in "*?[") else [f]
+                dl = [*cli, "download", repo, *what, "--cache-dir", str(hf_cache())]
+                print("+", shlex.join(dl), flush=True)
+                if subprocess.call(dl) != 0 or not cached(repo, f):
+                    sys.exit(f"ggml-metal-studio: download failed: {repo} {f}")
+    finally:
+        write_config(manifest, args)  # a running llama-swap reloads it
+    return 0
+
+
+def write_config(manifest: dict, args: argparse.Namespace) -> Path:
+    config, notes = build_config(manifest, Path(args.audio_models).expanduser())
+    for note in notes:
+        print("note:", note, file=sys.stderr)
+    path = Path(args.config).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # JSON is YAML, so llama-swap reads it as is
+    # replaced whole, so a running llama-swap never reads a half-written file
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(config, indent=2) + "\n")
+    os.replace(tmp, path)
+    print(f"{path}: {len(config['models'])} models", file=sys.stderr)
+    return path
+
+
+def cmd_serve(manifest: dict, args: argparse.Namespace) -> int:
+    path = write_config(manifest, args)
+    swap = shutil.which("llama-swap")
+    if not swap:
+        sys.exit("ggml-metal-studio: llama-swap not found on PATH")
+    print(f"open http://{args.listen}/ (Ctrl+C stops it)", file=sys.stderr)
+    os.execv(swap, [swap, "-config", str(path), "-listen", args.listen, "-watch-config"])
+    return 0  # not reached
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="ggml-metal-studio", description=__doc__.splitlines()[0])
+    p.add_argument("--config", default=str(xdg("XDG_CONFIG_HOME", ".config") / "config.yaml"))
+    p.add_argument("--audio-models", default="~/models/audio", help="audio.cpp downloads")
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("list", help="validated models and whether they are downloaded")
+    pull = sub.add_parser("pull", help="download models by id")
+    pull.add_argument("ids", nargs="+")
+    sub.add_parser("config", help="write the llama-swap config only")
+    serve = sub.add_parser("serve", help="write the config and start the UI (default)")
+    serve.add_argument("--listen", default="127.0.0.1:8080")
+    args = p.parse_args(argv)
+    manifest = json.loads(manifest_path().read_text())
+    if args.cmd == "list":
+        return cmd_list(manifest, args)
+    if args.cmd == "pull":
+        return cmd_pull(manifest, args)
+    if args.cmd == "config":
+        write_config(manifest, args)
+        return 0
+    if args.cmd is None:
+        args.listen = "127.0.0.1:8080"
+    return cmd_serve(manifest, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

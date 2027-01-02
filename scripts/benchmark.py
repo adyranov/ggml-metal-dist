@@ -439,7 +439,7 @@ _AUDIOCPP_TASKS = {
     "asr": "transcribe four_speaker_short.wav (28 s)",
     "diar": "diarize four_speaker_short.wav (28 s)",
     "tts": "speak one sentence",
-    "gen": "30 s song, 8 steps",
+    "gen": "30 s song",
 }
 
 
@@ -451,41 +451,33 @@ def _medians(artifact: dict[str, Any]) -> dict[tuple[str, str], tuple[float, str
     }
 
 
-def _cell(
+def _cells(
     entry: dict[str, Any], tool: str, med: dict[tuple[str, str], tuple[float, str]]
-) -> tuple[str, str]:
-    """Workload and result cells for one manifest entry; result is "failed" without samples."""
+) -> list[str]:
+    """Cells after Model and File for one manifest entry; a value without samples is "failed"."""
     name = entry["name"]
 
-    def get(metric: str) -> float | None:
+    def get(metric: str, spec: str, unit: str = "") -> str:
         hit = med.get((name, metric))
-        return hit[0] if hit else None
+        return "failed" if hit is None else f"{hit[0]:{spec}}{unit}"
 
+    if tool == "llama-cpp" and entry.get("mode") not in _LLAMA_TASKS:
+        mtp = entry.get("mode") == "mtp"
+        chat = [get(m, ".0f") if mtp else "—" for m in ("chat t/s", "chat mtp t/s")]
+        return [get("pp512 t/s", ".0f"), get("tg128 t/s", ".1f"), *chat]
     if tool == "llama-cpp":
-        if entry.get("mode") in _LLAMA_TASKS:
-            s = get("s/run")
-            return _LLAMA_TASKS[entry["mode"]], "failed" if s is None else f"{s:.1f} s"
-        pp, tg = get("pp512 t/s"), get("tg128 t/s")
-        bench = "failed" if pp is None or tg is None else f"{pp:.0f} / {tg:.1f}"
-        if entry.get("mode") != "mtp":
-            return "pp512 / tg128", bench if bench == "failed" else f"{bench} t/s"
-        chat = [get(m) for m in ("chat t/s", "chat mtp t/s")]
-        drafts = " / ".join("failed" if v is None else f"{v:.0f}" for v in chat)
-        return (
-            f"pp512 / tg128; {entry.get('n_predict', 256)}-token chat answer, without / with MTP",
-            f"{bench}; {drafts} t/s",
-        )
+        return [_LLAMA_TASKS[entry["mode"]], get("s/run", ".1f", " s")]
     if tool == "stable-diffusion-cpp":
         args = f" {entry.get('args', '')} "
         kind = "video" if " vid_gen " in args else "image edit" if " -r " in args else "image"
-        s = get("s/image")
-        return (
-            f"{entry['width']}x{entry['height']} {kind}, {entry['steps']} steps",
-            "failed" if s is None else f"{s:.1f} s",
-        )
+        workload = f"{entry['width']}x{entry['height']} {kind}, {entry['steps']} steps"
+        return [workload, get("s/image", ".1f", " s")]
     if tool == "audio-cpp":
-        s = get("s/run")
-        return _AUDIOCPP_TASKS[entry["task"]], "failed" if s is None else f"{s:.2f} s"
+        workload = _AUDIOCPP_TASKS[entry["task"]]
+        args = entry.get("args", "").split()
+        if "--num-inference-steps" in args:
+            workload += f", {args[args.index('--num-inference-steps') + 1]} steps"
+        return [workload, get("s/run", ".2f", " s")]
     raise ValueError(f"no README layout for tool {tool}")
 
 
@@ -494,7 +486,9 @@ def _model_file(entry: dict[str, Any]) -> str:
     return raw.replace("{quant}", "Q8_0").rsplit("/", 1)[-1]
 
 
-_README_COLUMNS = ("Tool", "Model", "File", "Workload", "Result", "Measured")
+# llama-cpp text models get one column per number; every other entry is a workload and a time
+_GEN_COLUMNS = ("pp512 t/s", "tg128 t/s", "Chat t/s", "Chat + MTP t/s")
+_TASK_COLUMNS = ("Workload", "Time")
 
 
 def _measured(artifact: dict[str, Any], fork: str, day: str) -> str:
@@ -503,18 +497,55 @@ def _measured(artifact: dict[str, Any], fork: str, day: str) -> str:
     samples = "1 run" if runs == 1 else f"median of {runs} runs"
     if warmups:
         samples += f" after {warmups} warm-up" + ("s" if warmups > 1 else "")
-    return f"`{fork[:12]}` {day}, {samples}"
+    return f"Fork `{fork[:12]}`, {day}, {samples}."
 
 
-def table_rows(block: str) -> list[str]:
-    """Data rows of an existing README block; rows of an older column layout are dropped."""
+def _table(columns: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
+    # numbers and times are right-aligned so their digits line up
+    align = [" --- " if c == "Workload" else " ---: " for c in columns]
     return [
-        line
-        for line in block.splitlines()
-        if line.startswith("| ")
-        and not line.startswith(("| Tool |", "| --- |"))
-        and line.count(" | ") == len(_README_COLUMNS) - 1
+        "| " + " | ".join(("Model", "File", *columns)) + " |",
+        "| --- | --- |" + "|".join(align) + "|",
+        *("| " + " | ".join(row) + " |" for row in rows),
     ]
+
+
+def kept_sections(block: str) -> dict[str, list[str]]:
+    """Each tool's section of an existing README block, heading first; an older layout has none."""
+    sections: dict[str, list[str]] = {}
+    tool = None
+    for line in block.splitlines():
+        if line.startswith("### "):
+            tool = line[4:].strip()
+            sections[tool] = []
+        if tool is not None and line != README_END:
+            sections[tool].append(line)
+    for lines in sections.values():
+        while lines and not lines[-1].strip():
+            lines.pop()
+    return sections
+
+
+def _section(
+    tool: str, entries: Sequence[dict[str, Any]], artifact: dict[str, Any], fork: str, day: str
+) -> list[str]:
+    med = _medians(artifact)
+    gen = [e for e in entries if tool == "llama-cpp" and e.get("mode") not in _LLAMA_TASKS]
+    rest = [e for e in entries if e not in gen]
+    lines = [f"### {tool}", "", _measured(artifact, fork, day)]
+    for group, columns in ((gen, _GEN_COLUMNS), (rest, _TASK_COLUMNS)):
+        if not group:
+            continue
+        rows = [[e["name"], f"`{_model_file(e)}`", *_cells(e, tool, med)] for e in group]
+        lines += ["", *_table(columns, rows)]
+        tokens = sorted({str(e.get("n_predict", 256)) for e in group if e.get("mode") == "mtp"})
+        if tokens:
+            lines += [
+                "",
+                f"Chat: a {' / '.join(tokens)}-token answer through `llama-server`, without and"
+                " with MTP drafting.",
+            ]
+    return lines
 
 
 def readme_table(
@@ -523,34 +554,22 @@ def readme_table(
     header: str,
     fork: str = "unknown",
     day: str = "",
-    kept: Sequence[str] = (),
+    kept: dict[str, list[str]] | None = None,
 ) -> str:
-    """README block, markers included: the full-tier models of each artifact's tool, plus the
-    kept rows of tools without an artifact, in manifest order."""
+    """README block, markers included: a section per tool in manifest order, with the full-tier
+    models of each artifact's tool, or the kept section of a tool without an artifact."""
     fresh = {a["metadata"]["tool"]: a for a in artifacts}
     unknown = [tool for tool in fresh if tool not in manifest["tools"]]
     if unknown:
         raise ValueError(f"no manifest entry for tool {unknown[0]}")
-    lines = [
-        README_START,
-        "",
-        header,
-        "",
-        "| " + " | ".join(_README_COLUMNS) + " |",
-        "|" + " --- |" * len(_README_COLUMNS),
-    ]
+    lines = [README_START, "", header]
     for tool in manifest["tools"]:
         artifact = fresh.get(tool)
-        if artifact is None:
-            lines += [row for row in kept if row[2:].split(" | ", 1)[0] == tool]
-            continue
-        med, measured = _medians(artifact), _measured(artifact, fork, day)
-        for entry in manifest["tools"][tool]["models"]["full"]:
-            workload, result = _cell(entry, tool, med)
-            lines.append(
-                f"| {tool} | {entry['name']} | `{_model_file(entry)}` | {workload} | {result}"
-                f" | {measured} |"
-            )
+        if artifact is not None:
+            entries = manifest["tools"][tool]["models"]["full"]
+            lines += ["", *_section(tool, entries, artifact, fork, day)]
+        elif kept and tool in kept:
+            lines += ["", *kept[tool]]
     lines += ["", README_END]
     return "\n".join(lines)
 
@@ -594,7 +613,7 @@ def _cmd_readme(rest: list[str]) -> None:
             opts.get("--header", ""),
             opts.get("--fork", "unknown"),
             opts.get("--date", datetime.now(timezone.utc).date().isoformat()),
-            table_rows(old),
+            kept_sections(old),
         )
         readme.write_text(readme_update(text, block), encoding="utf-8")
     except (KeyError, ValueError) as exc:

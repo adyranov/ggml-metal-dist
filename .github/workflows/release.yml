@@ -203,7 +203,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
+      attestations: write
+      artifact-metadata: write
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -213,6 +216,15 @@ jobs:
         with:
           path: artifacts/
           merge-multiple: true
+      - name: Package ggml-metal-studio
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: ./scripts/dist.sh package-studio --version "$VERSION" --out artifacts
+      - name: Attest ggml-metal-studio provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: artifacts/ggml-metal-studio-*.tar.gz
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}

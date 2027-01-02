@@ -30,7 +30,7 @@ audio.cpp vendors ggml in-tree, so the manifest sets `"ggml_path": "external/ggm
 ./scripts/dist.sh validate audio-cpp --full     # full tier below
 ```
 
-Full tier: parakeet-tdt-0.6b-v3, cohere-transcribe-2.0 and 2.0-nano, nemotron-3.5 streaming ASR, sortformer 4-speaker diarization, kokoro, qwen3-tts 1.7B voice cloning and omnivoice TTS, and ACE-Step 1.5 turbo music generation.
+Full tier: parakeet-tdt-0.6b-v3, cohere-transcribe-2.0 and 2.0-nano, nemotron-3.5 streaming ASR, sortformer 4-speaker diarization, kokoro, qwen3-tts 1.7B voice cloning, omnivoice and Ming-3.0-TTS 0.5B TTS, and ACE-Step 1.5 turbo and ACE Music v1 Flash music generation.
 
 ASR and diarization use `assets/resources/four_speaker_short.wav` (28 s, four speakers) from the cloned source tree, resampled to 16 kHz. Pass criteria: the transcript contains `solar forecast backup radios`, and diarization finds four speakers. TTS output is transcribed back with cohere-transcribe-2.0-nano and checked for `quick brown fox lazy dog`. Music generation must write a valid, non-silent WAV.
 

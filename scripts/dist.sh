@@ -20,6 +20,7 @@ Commands:
     verify-hf-cache    Assert manifest HF files are present in the hub cache
     validate           Build/validate one tool or all tools
     build              Build and package one release artifact
+    package-studio     Package studio/ggml-metal-studio as release artifacts
     publish-release    Create a GitHub release from artifacts
 EOF
 }
@@ -798,6 +799,37 @@ cmd_build() {
     [ "$no_upload" = 0 ] || detail "build | --no-upload is a no-op for local builds"
 }
 
+# ggml-metal-studio has no binaries; it is packaged once per arch under the same asset names as the tools.
+cmd_package_studio() {
+    local version=${VERSION:-} out=$DIST_ROOT/artifacts arch pkg_parent root tar_file
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --version) version=$2; shift ;;
+            --out) out=$2; shift ;;
+            *) die "unknown package-studio option: $1" ;;
+        esac
+        shift
+    done
+    VERSION=$version
+    require_version
+    mkdir -p "$out"
+    pkg_parent=$(mktemp -d "${TMPDIR:-/tmp}/ggml-metal-dist-package.XXXXXX")
+    for arch in arm64 x86_64; do
+        # the arch in the top directory keeps the two archives, and so their checksums, distinct
+        root=ggml-metal-studio-${version}-${arch}
+        mkdir -p "$pkg_parent/$root/bin" "$pkg_parent/$root/share/ggml-metal-studio"
+        cp "$DIST_ROOT/studio/ggml-metal-studio" "$pkg_parent/$root/bin/"
+        cp "$DIST_ROOT/manifest.json" "$pkg_parent/$root/share/ggml-metal-studio/"
+        cp "$DIST_ROOT/LICENSE" "$pkg_parent/$root/"
+        tar_file=$out/${root}-apple-darwin.tar.gz
+        # macOS tar would add AppleDouble ._ entries for extended attributes
+        COPYFILE_DISABLE=1 tar -C "$pkg_parent" -czf "$tar_file" "$root"
+        sha256_file "$tar_file" > "$tar_file.sha256"
+        log "artifact: $tar_file"
+    done
+    rm -rf "$pkg_parent"
+}
+
 cmd_publish_release() {
     local version=${VERSION:-} artifacts=${ARTIFACTS:-$DIST_ROOT/artifacts} dry_run=0 flatten=0
     while [ $# -gt 0 ]; do
@@ -862,6 +894,7 @@ case "$cmd" in
     verify-hf-cache) cmd_verify_hf_cache "$@" ;;
     validate) cmd_validate "$@" ;;
     build) cmd_build "$@" ;;
+    package-studio) cmd_package_studio "$@" ;;
     publish-release) cmd_publish_release "$@" ;;
     -h|--help|help) usage ;;
     *) die "unknown command: $cmd" ;;
