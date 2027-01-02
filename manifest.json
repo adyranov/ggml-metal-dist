@@ -137,7 +137,8 @@
             "ctx": 512,
             "n_predict": 64,
             "prompt": "Hi! In one short sentence, what is the capital of France?",
-            "expect": "paris"
+            "expect": "paris",
+            "studio": false
           },
           {
             "name": "Phonon-31M-TTS",
@@ -358,7 +359,8 @@
             "prompt": "a cat",
             "width": 512,
             "height": 512,
-            "min_bytes": 5000
+            "min_bytes": 5000,
+            "studio": false
           }
         ],
         "full": [
@@ -674,6 +676,16 @@
             "license": "OmniVoice and Boson tokenizer terms"
           },
           {
+            "name": "ming-3.0-tts-0.5b",
+            "repo": "audio-cpp/Ming-3.0-TTS-0.5B-GGUF",
+            "file": "ming-3.0-tts-0.5b-q8_0.gguf",
+            "task": "tts",
+            "family": "ming3_tts",
+            "expected": "quick brown fox lazy dog",
+            "text": "The quick brown fox jumps over the lazy dog.",
+            "license": "MIT"
+          },
+          {
             "name": "ace-step-1.5-turbo",
             "repo": "audio-cpp/audio.cpp-gguf",
             "file": "ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf",
@@ -681,6 +693,16 @@
             "family": "ace_step",
             "text": "Upbeat pop rock anthem with driving electric guitars and punchy drums",
             "args": "--duration-seconds 30 --num-inference-steps 8"
+          },
+          {
+            "name": "ace-music-v1-flash",
+            "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+            "file": "ace-music-v1-flash-q8_0.gguf",
+            "task": "gen",
+            "family": "ace_music",
+            "text": "Upbeat pop rock anthem with driving electric guitars and punchy drums",
+            "args": "--duration-seconds 30",
+            "license": "ace-music-v1-flash-community"
           }
         ]
       }

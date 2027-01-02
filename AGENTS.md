@@ -10,14 +10,15 @@ Self-contained build, validation, and release pipeline for Metal-enabled ggml to
 
 ## Project map
 
-| Path                      | Purpose                                                                                              |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `manifest.json`           | SSOT: repos, `upstream_ref` tags, tools, cmake flags, pipelines                                       |
-| `scripts/`                | `dist.sh` public pipeline CLI, `lib.sh`, `manifest_cli.py`, validation harnesses                     |
-| `scripts/validate/`       | Per-tool smoke/full validation scripts                                                               |
-| `scripts/manifest_cli.py` | Generates CI matrices from the manifest (typed, stdlib-only)                                         |
-| `.github/workflows/`      | `lint`, `ci`, `release`; reusable: `_validate`                                                       |
-| `docs/`                   | Patch internals, per-tool docs, release process                                                      |
+| Path                       | Purpose                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `manifest.json`            | SSOT: repos, `upstream_ref` tags, tools, cmake flags, pipelines                                       |
+| `scripts/`                 | `dist.sh` public pipeline CLI, `lib.sh`, `manifest_cli.py`, validation harnesses                     |
+| `scripts/validate/`        | Per-tool smoke/full validation scripts                                                               |
+| `scripts/manifest_cli.py`  | Generates CI matrices from the manifest (typed, stdlib-only)                                         |
+| `.github/workflows/`       | `lint`, `ci`, `release`; reusable: `_validate`                                                       |
+| `docs/`                    | Patch internals, per-tool docs, release process                                                      |
+| `studio/ggml-metal-studio` | Browser UI launcher: llama-swap config for the validated models (stdlib Python 3.9)                  |
 
 ## Commands
 

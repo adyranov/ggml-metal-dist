@@ -15,6 +15,8 @@ Used consistently for:
 
 Each tarball holds `bin/` (and `lib/` where a tool installs libraries) and, at its root, the tool's `LICENSE` and a `LICENSE-<component>` for ggml and for every vendored source found two or three levels deep in the tool's tree (tests, docs and examples excluded).
 
+`ggml-metal-studio-<version>-<arch>-apple-darwin.tar.gz` holds `bin/ggml-metal-studio`, `share/ggml-metal-studio/manifest.json` and `LICENSE`; it has no binaries, so both arches carry the same files under a top directory named for the arch, which keeps their checksums apart.
+
 ## 🔁 Pipeline
 
 ```mermaid
@@ -28,7 +30,7 @@ flowchart LR
 1. **Prepare** — auto-detect next CalVer from existing tags (or accept manual override), emit CI and release matrices from the manifest
 2. **Validate** — run the same smoke CI gate as `ci.yml`, respecting validation-only arch exclusions
 3. **Build** — build app release tarballs for `arm64` and `x86_64` without running validation
-4. **Release** — download artifacts, create GitHub Release with tarballs + sha256 sums
+4. **Release** — download artifacts, package `ggml-metal-studio` (`dist.sh package-studio`), create GitHub Release with tarballs + sha256 sums
 
 ## ⚡ Triggering a release
 

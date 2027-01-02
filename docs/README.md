@@ -12,7 +12,7 @@ Central docs for the Metal-enabled ggml patch and the tools built from it. Agent
 | [benchmarking.md](benchmarking.md) | 📊 `fork.sh` smoke/full validation and A/B benchmarking |
 
 | [audio-cpp.md](audio-cpp.md) | 🔊 audio.cpp speech, TTS and music, validation, ggml injection |
-| [gui.md](gui.md) | 🖥️ The tools' built-in browser UIs |
+| [gui.md](gui.md) | 🖥️ One browser UI for all three tools (ggml-metal-studio), and the tools' own UIs |
 | [release-process.md](release-process.md) | 🏷️ Versioning, CI workflows, cutting a release |
 
 ## 🚀 Quick start
